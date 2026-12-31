@@ -1,0 +1,9 @@
+node_modules/
+sessions/*.jsonl
+installed-plugins/*
+!installed-plugins/.gitkeep
+projects/*
+!projects/.gitkeep
+.DS_Store
+Thumbs.db
+*.log

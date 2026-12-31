@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+/* ============================================================================
+   GOLDEN STUDIO DESIGN SYSTEM — 3 Curated Flagship Themes
+   Strict 8px spacing rhythm, WCAG AA contrast, >=48px touch targets, safe areas
+   ============================================================================ */
+
+:root,
+[data-theme="precision"] {
+  --surface-0: #090d16;
+  --surface-1: #101726;
+  --surface-2: #172136;
+  --surface-elevated: #1c2841;
+  --ink-0: #f4f7fc;
+  --ink-1: #b4c2d9;
+  --ink-2: #7b8eab;
+  --accent: #eab308;
+  --accent-hover: #facc15;
+  --accent-ink: #111318;
+  --accent-soft: rgba(234, 179, 8, 0.14);
+  --secondary: #38bdf8;
+  --secondary-soft: rgba(56, 189, 248, 0.14);
+  --success: #10b981;
+  --success-soft: rgba(16, 185, 129, 0.14);
+  --danger: #f43f5e;
+  --danger-soft: rgba(244, 63, 94, 0.14);
+  --border: rgba(148, 163, 184, 0.18);
+  --border-strong: rgba(234, 179, 8, 0.42);
+  --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.32);
+  --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+[data-theme="editorial"] {
+  --surface-0: #faf8f4;
+  --surface-1: #ffffff;
+  --surface-2: #f2ede4;
+  --surface-elevated: #ffffff;
+  --ink-0: #191512;
+  --ink-1: #4a4139;
+  --ink-2: #766a5e;
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-ink: #fffdf9;
+  --accent-soft: rgba(180, 83, 9, 0.11);
+  --secondary: #0f766e;
+  --secondary-soft: rgba(15, 118, 110, 0.1);
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.1);
+  --danger: #be123c;
+  --danger-soft: rgba(190, 18, 60, 0.1);
+  --border: rgba(25, 21, 18, 0.12);
+  --border-strong: rgba(180, 83, 9, 0.38);
+  --shadow-card: 0 6px 24px rgba(25, 21, 18, 0.06);
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: light;
+}
+
+[data-theme="minimal"] {
+  --surface-0: #f8fafc;
+  --surface-1: #ffffff;
+  --surface-2: #f1f5f9;
+  --surface-elevated: #ffffff;
+  --ink-0: #0f172a;
+  --ink-1: #334155;
+  --ink-2: #64748b;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --secondary: #0ea5e9;
+  --secondary-soft: rgba(14, 165, 233, 0.1);
+  --success: #059669;
+  --success-soft: rgba(5, 150, 105, 0.1);
+  --danger: #e11d48;
+  --danger-soft: rgba(225, 29, 72, 0.1);
+  --border: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(37, 99, 235, 0.38);
+  --shadow-card: 0 4px 20px rgba(15, 23, 42, 0.05);
+  --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: light;
+}
+
+html,
+body {
+  background-color: var(--surface-0);
+  color: var(--ink-0);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+/* Android / iOS safe area helpers */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Subtle entrance motion respecting reduced motion */
+@keyframes studioFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.studio-enter {
+  animation: studioFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-enter {
+    animation: none;
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "golden-deepseek-lab",
+  "version": "1.0.0",
+  "description": "Golden DeepSeek Lab — Unified Local AI App Builder Studio combining DeepSeek Harness, Ollama & Ollama Cloud, Claude Code Bridge, Golden Master App Template, Live Split Preview, and Automated QA.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

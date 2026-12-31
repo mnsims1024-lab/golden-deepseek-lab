@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Golden DeepSeek Lab — AI App Builder Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="grid-plane"></div>
+    <div class="glow glow-gold"></div>
+    <div class="glow glow-cyan"></div>
+    <div class="glow glow-cobalt"></div>
+  </div>
+
+  <!-- Top Telemetry Command Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36" fill="none">
+          <circle cx="18" cy="18" r="16" stroke="url(#goldRing)" stroke-width="1.5" stroke-dasharray="4 2.5"/>
+          <path d="M9 21.5C11.5 14 16.5 10.5 23.5 10.5C21.5 14.5 21 17 24.5 19.5C21 23 15 24.5 9 21.5Z" fill="url(#dsGoldGrad)" stroke="#FDE68A" stroke-width="1.2"/>
+          <circle cx="19.5" cy="15.5" r="1.5" fill="#090D16"/>
+          <defs>
+            <linearGradient id="goldRing" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#FACC15"/>
+              <stop offset="1" stop-color="#38BDF8"/>
+            </linearGradient>
+            <linearGradient id="dsGoldGrad" x1="9" y1="10" x2="25" y2="24" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#FACC15"/>
+              <stop offset="0.55" stop-color="#F59E0B"/>
+              <stop offset="1" stop-color="#38BDF8"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title"><span class="brand-gold">GOLDEN</span> DEEPSEEK LAB <span class="brand-sep">//</span> <span class="brand-sub">APP BUILDER STUDIO</span></div>
+        <div class="brand-caption">Golden Master Template · Ollama &amp; Cloud 120B · Claude Code Bridge · Live Split Preview</div>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist">
+      <button class="nav-tab active" data-tab="studio" role="tab" aria-selected="true">
+        <span class="tab-dot"></span>App Studio
+      </button>
+      <button class="nav-tab" data-tab="lab" role="tab" aria-selected="false">
+        <span class="tab-dot"></span>Agent Lab
+      </button>
+      <button class="nav-tab" data-tab="brains" role="tab" aria-selected="false">
+        <span class="tab-dot"></span>Brain Puller
+      </button>
+      <button class="nav-tab" data-tab="claude" role="tab" aria-selected="false">
+        <span class="tab-dot"></span>Claude Bridge
+      </button>
+      <button class="nav-tab" data-tab="github" role="tab" aria-selected="false">
+        <span class="tab-dot"></span>Skills Hub
+      </button>
+      <button class="nav-tab" data-tab="blueprint" role="tab" aria-selected="false">
+        <span class="tab-dot"></span>Blueprint
+      </button>
+    </nav>
+
+    <div class="telemetry-pills">
+      <button class="pill pill-perm" id="openPermsDrawerBtn" title="Control every AI permission, rule, and no-shutdown limit">
+        <span>🎛 Permissions</span>
+        <span class="badge badge-cyan" id="permsSummaryBadge">9/9</span>
+      </button>
+      <div class="pill" id="ollamaStatusPill" title="Local Ollama &amp; Ollama Cloud connection">
+        <span class="status-led" id="ollamaLed"></span>
+        <span id="ollamaStatusText">Connecting Ollama…</span>
+      </div>
+      <button class="icon-btn" id="refreshStatusBtn" title="Refresh Ollama, Studio &amp; CLI status">↻</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- ================================================================ -->
+    <!-- VIEW 0: GOLDEN APP STUDIO (Template Spawner + Live Split Preview)-->
+    <!-- ================================================================ -->
+    <section class="view active" id="view-studio">
+      <div class="studio-grid">
+        <!-- Left Column: New Golden App + Projects + Spec Launcher -->
+        <aside class="panel studio-left">
+          <div class="panel-section">
+            <div class="section-head">
+              <h3>New Golden App</h3>
+              <span class="badge badge-gold">1-CLICK TEMPLATE</span>
+            </div>
+            <form id="createProjectForm" class="studio-form">
+              <div class="control-group">
+                <label for="newAppName">App Name</label>
+                <input type="text" id="newAppName" class="mono-input" placeholder="e.g. Pulse Notes" required />
+              </div>
+              <div class="control-group">
+                <label for="newAppId">Android Package ID</label>
+                <input type="text" id="newAppId" class="mono-input" placeholder="com.goldenstudio.pulsenotes" />
+              </div>
+              <div class="control-group">
+                <label for="newAppTheme">Design System Preset</label>
+                <select id="newAppTheme" class="select-input">
+                  <option value="precision" selected>Dark Precision (Obsidian + Gold)</option>
+                  <option value="editorial">Editorial Craft (Alabaster + Serif)</option>
+                  <option value="minimal">Studio Minimal (Clean Light + Cobalt)</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-gold" id="createProjectBtn">
+                ✦ Create from Golden Template
+              </button>
+            </form>
+            <p class="hint">Clones locked React + Vite + TS + Tailwind + UI Kit + Capacitor + <code>AGENTS.md</code> into <code>projects/</code> (outside OneDrive).</p>
+          </div>
+
+          <div class="panel-section studio-projects-sec">
+            <div class="section-head">
+              <h3>Studio Projects</h3>
+              <button class="mini-btn" id="refreshStudioBtn">↻</button>
+            </div>
+            <div id="studioProjectsList" class="session-list">
+              <div class="empty-mini">Create your first app above to unlock live split preview and QA.</div>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-head">
+              <h3>Spec-First Builder</h3>
+              <span class="badge badge-cyan">PROMPT</span>
+            </div>
+            <textarea id="specIdeaInput" rows="2" placeholder="Describe the app or feature you want to build…"></textarea>
+            <div class="action-row" style="margin-top:8px;">
+              <button type="button" class="mini-btn" id="sendSpecToLabBtn">Build in Agent Lab →</button>
+              <button type="button" class="mini-btn" id="sendSpecToClaudeBtn">Build in Claude →</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Stage: Command Bar + Split Phone/Desktop Preview + QA/Console -->
+        <div class="panel studio-stage">
+          <div class="studio-toolbar">
+            <div class="studio-active-meta">
+              <div class="studio-active-title">
+                <strong id="studioActiveName">No Project Selected</strong>
+                <span class="badge badge-gold hidden" id="studioRulebookBadge">AGENTS.md ✓</span>
+                <span class="badge badge-emerald hidden" id="studioDepsBadge">Deps Ready</span>
+                <span class="badge badge-cyan hidden" id="studioCapBadge">Capacitor</span>
+              </div>
+              <div class="mono muted studio-active-path" id="studioActivePath">Create or pick a project on the left</div>
+            </div>
+
+            <div class="studio-toolbar-actions">
+              <button class="btn btn-ghost" id="studioInstallBtn" title="Run npm install in active project">Install Deps</button>
+              <button class="btn btn-gold" id="studioStartPreviewBtn">▶ Start Preview</button>
+              <button class="btn btn-ghost hidden" id="studioStopPreviewBtn">■ Stop</button>
+              <button class="btn btn-secondary" id="studioQaBtn">✓ Run QA Gate</button>
+              <button class="btn btn-ghost" id="studioBuildBtn">Build Web</button>
+              <button class="btn btn-ghost" id="studioCapSyncBtn" title="Build web bundle and sync Android Capacitor project">Sync Android APK</button>
+            </div>
+          </div>
+
+          <!-- Split Device Preview Workspace -->
+          <div class="preview-workspace">
+            <div class="preview-bar">
+              <div class="preview-bar-left">
+                <span class="status-led" id="previewLed"></span>
+                <span class="mono" id="previewUrlLabel">Preview server stopped</span>
+              </div>
+              <div class="preview-bar-right">
+                <label class="inline-select">
+                  <span class="muted">Phone:</span>
+                  <select id="phoneWidthSelect" class="select-input compact">
+                    <option value="360">360px Compact</option>
+                    <option value="390" selected>390px Standard</option>
+                    <option value="412">412px Samsung/Pixel</option>
+                  </select>
+                </label>
+                <button class="mini-btn" id="reloadPreviewBtn">↻ Reload Frames</button>
+                <a class="mini-btn hidden" id="openPreviewExternalLink" href="#" target="_blank" rel="noopener" style="text-decoration:none;">Open Tab ↗</a>
+              </div>
+            </div>
+
+            <div class="preview-frames" id="previewFrames">
+              <!-- Android Phone Frame -->
+              <div class="device-col phone-col">
+                <div class="device-label">
+                  <span>ANDROID PHONE</span>
+                  <span class="mono muted" id="phoneDimLabel">390 × 844</span>
+                </div>
+                <div class="phone-bezel" id="phoneBezel">
+                  <div class="phone-notch" aria-hidden="true"></div>
+                  <div class="preview-placeholder" id="phonePlaceholder">
+                    <div class="hero-eyebrow">MOBILE-FIRST FRAME</div>
+                    <p>Start Live Preview to inspect touch targets, bottom nav, and safe areas at real phone width.</p>
+                  </div>
+                  <iframe id="phonePreviewFrame" class="preview-iframe hidden" title="Android Phone Preview"></iframe>
+                </div>
+              </div>
+
+              <!-- Desktop Widescreen Frame -->
+              <div class="device-col desktop-col">
+                <div class="device-label">
+                  <span>DESKTOP WIDESCREEN</span>
+                  <span class="mono muted">Responsive Canvas</span>
+                </div>
+                <div class="desktop-bezel">
+                  <div class="desktop-chrome" aria-hidden="true">
+                    <span></span><span></span><span></span>
+                    <div class="desktop-addr mono" id="desktopAddrBar">http://127.0.0.1:5175</div>
+                  </div>
+                  <div class="preview-placeholder" id="desktopPlaceholder">
+                    <div class="hero-eyebrow">DESKTOP WIDESCREEN FRAME</div>
+                    <p>Create a project from the Golden Template, click <strong>Install Deps</strong>, then click <strong>Start Preview</strong> to view Phone &amp; Desktop side-by-side.</p>
+                  </div>
+                  <iframe id="desktopPreviewFrame" class="preview-iframe hidden" title="Desktop Widescreen Preview"></iframe>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Output Drawer: QA Gate Report & Live Build/Preview Console -->
+          <div class="studio-bottom">
+            <div class="studio-bottom-tabs">
+              <button class="xray-tab active" data-sbottom="qa">QA Gate Report <span class="badge badge-gold" id="qaScoreBadge">—</span></button>
+              <button class="xray-tab" data-sbottom="console">Build &amp; Preview Console</button>
+              <div class="studio-toolchains mono muted" id="studioToolchainsMeta"></div>
+            </div>
+            <div class="studio-bottom-pane" id="studioQaPane">
+              <div id="qaReportList" class="qa-list">
+                <div class="empty-mini">Click <strong>Run QA Gate</strong> to verify TypeScript strict mode, Vite production build, 48px touch targets, 8px spacing grid, and accessible UI primitives.</div>
+              </div>
+            </div>
+            <div class="studio-bottom-pane hidden" id="studioConsolePane">
+              <pre class="code-pane studio-console-pre" id="studioConsolePre">// Build logs, npm install output, Vite dev server logs, and Capacitor Android sync output stream here...</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 1: AGENT LAB (DeepSeek Harness + Golden Studio Tools)       -->
+    <!-- ================================================================ -->
+    <section class="view" id="view-lab">
+      <div class="lab-grid">
+        <!-- Left Rail: Workspace, Plugins, Skills, Sessions -->
+        <aside class="panel rail-left">
+          <div class="panel-section">
+            <div class="section-head">
+              <h3>Active Workspace</h3>
+              <button class="mini-btn" id="jumpToStudioBtn">+ New App</button>
+            </div>
+            <input type="text" id="workspaceInput" class="mono-input" placeholder="Project folder path..." />
+            <div class="ws-rule-row">
+              <span class="badge badge-gold hidden" id="labRulebookBadge">AGENTS.md Auto-Loaded</span>
+              <span class="hint" id="labWorkspaceHint">Auto-loads <code>AGENTS.md</code> / <code>CLAUDE.md</code> at Turn 0.</span>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-head">
+              <h3>Harness Plugins</h3>
+              <span class="badge" id="pluginActiveCount">0 active</span>
+            </div>
+            <div id="pluginList" class="plugin-list"></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-head">
+              <h3>Active Studio Skills</h3>
+              <button class="mini-btn" id="openGithubHubBtn">+ Hub</button>
+            </div>
+            <div id="labSkillsList" class="plugin-list compact-list">
+              <div class="empty-mini">Loading installed skills…</div>
+            </div>
+          </div>
+
+          <div class="panel-section sessions-section">
+            <div class="section-head">
+              <h3>Append-Only Sessions</h3>
+              <button class="mini-btn" id="newSessionBtn">+ New</button>
+            </div>
+            <div id="sessionList" class="session-list">
+              <div class="empty-mini">No saved trajectories yet.</div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Center Stage: Controls + Stream + Composer -->
+        <div class="panel stage-center">
+          <div class="brain-bar">
+            <div class="control-group grow">
+              <label for="activeModelSelect">Active Ollama / Cloud Brain</label>
+              <select id="activeModelSelect" class="select-input"></select>
+            </div>
+            <div class="control-group">
+              <label for="numCtxSelect">Context</label>
+              <select id="numCtxSelect" class="select-input compact">
+                <option value="16384">16K</option>
+                <option value="32768" selected>32K</option>
+                <option value="65536">64K</option>
+                <option value="131072">128K</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="tempInput">Temp <span id="tempVal" class="mono">0.6</span></label>
+              <input type="range" id="tempInput" min="0" max="1.2" step="0.1" value="0.6" />
+            </div>
+            <label class="toggle-chip" title="Stream reasoning / chain-of-thought traces">
+              <input type="checkbox" id="thinkToggle" checked />
+              <span>Think Trace</span>
+            </label>
+            <button class="mini-btn" id="toggleSysPromptBtn">System Prompt</button>
+          </div>
+
+          <div class="sys-prompt-drawer hidden" id="sysPromptDrawer">
+            <div class="drawer-head">
+              <span>Harness System Prompt (Injected at Turn 0, before AGENTS.md &amp; Skills)</span>
+              <button class="mini-btn" id="resetSysPromptBtn">Reset Default</button>
+            </div>
+            <textarea id="sysPromptInput" rows="3"></textarea>
+          </div>
+
+          <div class="chat-stream" id="chatStream">
+            <div class="hero-empty" id="heroEmpty">
+              <div class="hero-eyebrow">GOLDEN TEMPLATE + DEEPSEEK HARNESS + OLLAMA CLOUD</div>
+              <h1>Build Commercial-Grade Apps — Your Way.</h1>
+              <p>
+                Every prompt runs through your inspectable harness connected to local Ollama &amp; Ollama Cloud (<code>127.0.0.1:11434</code>), automatically loading your workspace <code>AGENTS.md</code> rulebook, surgical <code>fs_edit</code> / <code>fs_search</code> tools, and the automated <code>qa_verify</code> gate.
+              </p>
+              <div class="starter-grid">
+                <button class="starter-card" data-prompt="Read AGENTS.md and src/App.tsx in the active workspace, inspect the available UI components, and propose a crisp Screen-by-Screen UI Spec for a flagship mobile-first productivity screen before making edits.">
+                  <span class="starter-tag">SPEC-FIRST</span>
+                  <strong>Draft a Screen-by-Screen Spec</strong>
+                  <span>Reads <code>AGENTS.md</code> &amp; UI kit before writing a single line</span>
+                </button>
+                <button class="starter-card" data-prompt="Run qa_verify on the active workspace and inspect all files in src/. Summarize the QA score, TypeScript status, and any design or accessibility improvements we should make.">
+                  <span class="starter-tag">QUALITY GATE</span>
+                  <strong>Run Automated Golden QA Audit</strong>
+                  <span>Triggers <code>qa_verify</code> + <code>fs_list</code> to score build quality</span>
+                </button>
+                <button class="starter-card" data-prompt="Use claude_delegate to inspect this Golden Studio project and add a polished, Zod-validated Settings screen using our existing UI primitives, then run qa_verify to confirm zero errors.">
+                  <span class="starter-tag">CLAUDE × OLLAMA CLOUD</span>
+                  <strong>Delegate Feature to Claude Bridge</strong>
+                  <span>Uses Claude Code backed by your local/cloud 120B Ollama model</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <form class="composer" id="chatForm">
+            <textarea id="promptInput" rows="2" placeholder="Describe the feature or UI spec to build in your Golden Studio workspace… (Enter to run, Shift+Enter for newline)"></textarea>
+            <div class="composer-actions">
+              <div class="composer-meta">
+                <span id="sessionBadge" class="mono muted">Session: new</span>
+                <span id="liveMetricsSummary" class="mono muted"></span>
+              </div>
+              <div class="composer-buttons">
+                <button type="button" class="btn btn-ghost hidden" id="stopRunBtn">Stop</button>
+                <button type="submit" class="btn btn-gold" id="sendPromptBtn">
+                  Run Harness <span class="kbd">↵</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Right Rail: Live X-Ray & Trace -->
+        <aside class="panel rail-right">
+          <div class="panel-section">
+            <div class="section-head">
+              <h3>Live Harness X-Ray</h3>
+              <span class="badge badge-cyan" id="pipelineStateBadge">IDLE</span>
+            </div>
+            <div class="pipeline" id="pipelineViz">
+              <div class="pipe-node" data-stage="assemble">
+                <div class="pipe-index">01</div>
+                <div class="pipe-info">
+                  <strong>Studio Assembler</strong>
+                  <span>Rules + AGENTS.md + Skills + Tools</span>
+                </div>
+              </div>
+              <div class="pipe-node" data-stage="brain">
+                <div class="pipe-index">02</div>
+                <div class="pipe-info">
+                  <strong>Ollama / Cloud Brain</strong>
+                  <span>POST 127.0.0.1:11434/api/chat</span>
+                </div>
+              </div>
+              <div class="pipe-node" data-stage="tools">
+                <div class="pipe-index">03</div>
+                <div class="pipe-info">
+                  <strong>Plugin &amp; QA Execution</strong>
+                  <span>fs_edit · fs_search · qa_verify · Claude</span>
+                </div>
+              </div>
+              <div class="pipe-node" data-stage="done">
+                <div class="pipe-index">04</div>
+                <div class="pipe-info">
+                  <strong>Append-Only Log</strong>
+                  <span>Saved to sessions/*.jsonl</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="xray-tabs">
+            <button class="xray-tab active" data-xray="wire">HTTP Wire</button>
+            <button class="xray-tab" data-xray="trace">JSONL Trace</button>
+          </div>
+
+          <div class="xray-body" id="xrayWirePanel">
+            <div class="wire-metrics" id="wireMetrics">
+              <div class="metric-box">
+                <span class="metric-label">SPEED</span>
+                <strong id="mTokSec">—</strong>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">TOKENS</span>
+                <strong id="mTokens">—</strong>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">LATENCY</span>
+                <strong id="mLatency">—</strong>
+              </div>
+              <div class="metric-box emerald">
+                <span class="metric-label">ROUTING</span>
+                <strong>OLLAMA</strong>
+              </div>
+            </div>
+            <div class="code-label">Last Request Sent to Local Ollama</div>
+            <pre class="code-pane" id="wireRequestPre">// Send a prompt to inspect the exact JSON payload sent to Ollama...</pre>
+          </div>
+
+          <div class="xray-body hidden" id="xrayTracePanel">
+            <div class="code-label">
+              <span>Append-Only Trajectory Events</span>
+              <button class="mini-btn" id="forkSessionBtn" title="Fork current session into a new branch">Fork</button>
+            </div>
+            <div id="traceLogList" class="trace-list">
+              <div class="empty-mini">Events appear here in real time.</div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 2: BRAIN PULLER (Local Ollama & Ollama Cloud Manager)       -->
+    <!-- ================================================================ -->
+    <section class="view" id="view-brains">
+      <div class="page-grid two-col">
+        <div class="panel pad">
+          <div class="section-head lg">
+            <div>
+              <h2>Installed Local &amp; Cloud Ollama Brains</h2>
+              <p class="subtitle">Click any model to load it into the Agent Lab, route it through Claude Code, or inspect its Modelfile.</p>
+            </div>
+            <button class="btn btn-ghost" id="refreshBrainsBtn">Refresh List</button>
+          </div>
+          <div id="installedModelsGrid" class="models-grid"></div>
+
+          <div class="inspector-box hidden" id="modelShowBox">
+            <div class="section-head">
+              <h3 id="modelShowTitle">Model Internals</h3>
+              <button class="mini-btn" id="closeModelShowBtn">Close</button>
+            </div>
+            <pre class="code-pane tall" id="modelShowPre"></pre>
+          </div>
+        </div>
+
+        <div class="panel pad">
+          <div class="section-head lg">
+            <div>
+              <h2>Pull a DeepSeek / Cloud 120B Brain</h2>
+              <p class="subtitle">Pull open-weight local models or Ollama Cloud frontier tags directly through your local Ollama daemon.</p>
+            </div>
+          </div>
+
+          <form class="pull-form" id="pullForm">
+            <input type="text" id="pullModelInput" class="mono-input" placeholder="e.g. gpt-oss:120b-cloud or deepseek-v4.1-flash:cloud" />
+            <button type="submit" class="btn btn-gold" id="pullBtn">Pull Model</button>
+          </form>
+
+          <div class="pull-progress hidden" id="pullProgressBox">
+            <div class="pull-status-row">
+              <span id="pullStatusLabel" class="mono">Starting pull…</span>
+              <span id="pullPercentLabel" class="mono">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="pullProgressBar"></div>
+            </div>
+            <pre class="code-pane short" id="pullLogPre"></pre>
+          </div>
+
+          <div class="catalog-head">Recommended Studio Brains (Ollama Cloud &amp; Local)</div>
+          <div class="catalog-grid">
+            <div class="catalog-card">
+              <div class="cat-top">
+                <strong>gpt-oss:120b-cloud</strong>
+                <span class="badge badge-gold">CLOUD 120B</span>
+              </div>
+              <p>Flagship 120B open-weight reasoning &amp; tool-calling model routed seamlessly through your local Ollama.</p>
+              <button class="mini-btn pull-preset" data-model="gpt-oss:120b-cloud">Pull gpt-oss:120b-cloud</button>
+            </div>
+            <div class="catalog-card">
+              <div class="cat-top">
+                <strong>deepseek-v4.1-flash:cloud</strong>
+                <span class="badge badge-emerald">OLLAMA CLOUD</span>
+              </div>
+              <p>Fast frontier DeepSeek cloud model with massive context for multi-file React/TypeScript apps.</p>
+              <button class="mini-btn pull-preset" data-model="deepseek-v4.1-flash:cloud">Pull deepseek-v4.1-flash:cloud</button>
+            </div>
+            <div class="catalog-card">
+              <div class="cat-top">
+                <strong>qwen3-coder:latest</strong>
+                <span class="badge badge-cyan">TOOL CALLING</span>
+              </div>
+              <p>Purpose-built for surgical repo edits, tool calling, and Claude Code × Ollama workflows.</p>
+              <button class="mini-btn pull-preset" data-model="qwen3-coder:latest">Pull qwen3-coder:latest</button>
+            </div>
+            <div class="catalog-card">
+              <div class="cat-top">
+                <strong>deepseek-r1:14b</strong>
+                <span class="badge badge-cyan">~9.0 GB LOCAL</span>
+              </div>
+              <p>Strong offline DeepSeek-R1 reasoning for architecture, debugging, and spec planning.</p>
+              <button class="mini-btn pull-preset" data-model="deepseek-r1:14b">Pull deepseek-r1:14b</button>
+            </div>
+            <div class="catalog-card">
+              <div class="cat-top">
+                <strong>deepseek-r1:8b</strong>
+                <span class="badge badge-cyan">~4.9 GB LOCAL</span>
+              </div>
+              <p>Fast offline DeepSeek-R1 distilled reasoning brain with live <code>&lt;think&gt;</code> traces.</p>
+              <button class="mini-btn pull-preset" data-model="deepseek-r1:8b">Pull deepseek-r1:8b</button>
+            </div>
+            <div class="catalog-card">
+              <div class="cat-top">
+                <strong>deepseek-coder-v2:16b</strong>
+                <span class="badge badge-amber">~8.9 GB LOCAL</span>
+              </div>
+              <p>DeepSeek MoE coding specialist tuned for offline refactoring and component generation.</p>
+              <button class="mini-btn pull-preset" data-model="deepseek-coder-v2:16b">Pull deepseek-coder-v2:16b</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 3: CLAUDE CODE × OLLAMA BRIDGE                              -->
+    <!-- ================================================================ -->
+    <section class="view" id="view-claude">
+      <div class="page-grid claude-layout">
+        <div class="panel pad">
+          <div class="section-head lg">
+            <div>
+              <h2>Claude Code × Ollama / Cloud Bridge</h2>
+              <p class="subtitle">Run Claude Code CLI inside your Golden Studio project (auto-reading <code>CLAUDE.md</code>) backed by your local or Ollama Cloud 120B model via <code>/v1/messages</code>.</p>
+            </div>
+            <span class="badge badge-emerald" id="claudeDetectBadge">Checking CLI…</span>
+          </div>
+
+          <div class="bridge-diagram">
+            <div class="b-node">
+              <span class="b-tag">CLIENT</span>
+              <strong>Claude Code CLI</strong>
+              <code id="claudeBinShort">claude.exe</code>
+            </div>
+            <div class="b-arrow">
+              <span>ANTHROPIC_BASE_URL</span>
+              <div class="arrow-line">────────▶</div>
+              <code>127.0.0.1:11434/v1/messages</code>
+            </div>
+            <div class="b-node highlight">
+              <span class="b-tag">BRIDGE</span>
+              <strong>Local Ollama</strong>
+              <span>Anthropic Messages API</span>
+            </div>
+            <div class="b-arrow">
+              <span>INFERENCE</span>
+              <div class="arrow-line">────────▶</div>
+              <code id="bridgeTargetModel">gpt-oss:120b-cloud</code>
+            </div>
+            <div class="b-node emerald">
+              <span class="b-tag">BRAIN</span>
+              <strong>Local / Cloud</strong>
+              <span>Via Your Ollama</span>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="control-group">
+              <label for="claudeModelSelect">Ollama Model for Claude Code</label>
+              <select id="claudeModelSelect" class="select-input"></select>
+            </div>
+            <div class="control-group">
+              <label for="claudePermSelect">Claude Code Permission Mode (Headless)</label>
+              <select id="claudePermSelect" class="select-input">
+                <option value="acceptEdits">Accept File Edits (Read/Write/Edit in workspace)</option>
+                <option value="bypassPermissions" selected>Full Autonomy (File Edits + Shell/Test Commands)</option>
+                <option value="plan">Plan / Read-Only (No writes or shell)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="control-group" style="margin-bottom:12px;">
+            <label for="claudePathInput">Claude Code Binary Path (Auto-Detected)</label>
+            <input type="text" id="claudePathInput" class="mono-input" placeholder="Path to claude.exe or claude.cmd" />
+          </div>
+
+          <div class="action-row">
+            <button class="btn btn-secondary" id="testAnthropicBtn">
+              ⚡ Test Ollama <code>/v1/messages</code> Bridge
+            </button>
+            <button class="btn btn-ghost" id="refreshSnippetsBtn">Update CLI &amp; DSH Configs</button>
+          </div>
+
+          <div class="probe-result hidden" id="anthropicProbeBox">
+            <div class="section-head">
+              <h3 id="probeStatusTitle">Anthropic Bridge Probe</h3>
+              <span class="mono muted" id="probeLatency"></span>
+            </div>
+            <div class="split-code">
+              <div>
+                <div class="code-label">Request Sent to Ollama (/v1/messages)</div>
+                <pre class="code-pane" id="probeReqPre"></pre>
+              </div>
+              <div>
+                <div class="code-label">Anthropic-Format Response from Ollama</div>
+                <pre class="code-pane" id="probeResPre"></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="claude-runner-box">
+            <div class="section-head">
+              <h3>Run Claude Code Live in Active Golden Project</h3>
+              <span class="badge">stream-json</span>
+            </div>
+            <form id="claudeRunForm" class="claude-run-form">
+              <textarea id="claudePromptInput" rows="3" placeholder="Ask Claude Code to build a new screen, refactor components, or fix QA issues inside your active Golden Studio project…"></textarea>
+              <div class="action-row space-between">
+                <span class="hint">Auto-reads <code>CLAUDE.md</code> + injects your Permissions Drawer rules.</span>
+                <div class="composer-buttons">
+                  <button type="button" class="btn btn-ghost hidden" id="stopClaudeBtn">Stop</button>
+                  <button type="submit" class="btn btn-gold" id="runClaudeBtn">Run Claude Code on Ollama</button>
+                </div>
+              </div>
+            </form>
+            <div class="claude-stream-output" id="claudeOutput">
+              <div class="empty-mini">Claude Code live events (system init, assistant messages, tool calls, token usage) will stream here.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel pad">
+          <div class="section-head lg">
+            <div>
+              <h2>Ready-to-Run Commands &amp; DSH Patch</h2>
+              <p class="subtitle">Use your selected Ollama / Cloud brain in terminal Claude Code or official DeepSeek Harness (<code>dsh</code>).</p>
+            </div>
+          </div>
+
+          <div class="snippet-card">
+            <div class="snippet-head">
+              <strong>1. Ollama Built-in Claude Launcher (Fastest)</strong>
+              <button class="mini-btn copy-btn" data-copy="snipOllamaClaude">Copy</button>
+            </div>
+            <pre class="code-pane short" id="snipOllamaClaude"></pre>
+          </div>
+
+          <div class="snippet-card">
+            <div class="snippet-head">
+              <strong>2. Manual PowerShell Env Bridge</strong>
+              <button class="mini-btn copy-btn" data-copy="snipClaudePs">Copy</button>
+            </div>
+            <pre class="code-pane short" id="snipClaudePs"></pre>
+          </div>
+
+          <div class="snippet-card">
+            <div class="snippet-head">
+              <strong>3. Launch Official DeepSeek Harness</strong>
+              <button class="mini-btn copy-btn" data-copy="snipOllamaDsh">Copy</button>
+            </div>
+            <pre class="code-pane short" id="snipOllamaDsh"></pre>
+          </div>
+
+          <div class="snippet-card">
+            <div class="snippet-head">
+              <strong>4. Official DeepSeek Harness <code>cordis.patch.yml</code></strong>
+              <button class="mini-btn copy-btn" data-copy="snipDshYaml">Copy</button>
+            </div>
+            <pre class="code-pane" id="snipDshYaml"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 4: GITHUB PLUGINS & SKILLS HUB                              -->
+    <!-- ================================================================ -->
+    <section class="view" id="view-github">
+      <div class="page-grid github-layout">
+        <div class="panel pad">
+          <div class="section-head lg">
+            <div>
+              <h2>GitHub Plugins &amp; Skills Hub</h2>
+              <p class="subtitle">Preview-then-install verified <code>SKILL.md</code> packages, Claude Code marketplaces, and MCP servers with SHA-256 verification.</p>
+            </div>
+            <button class="btn btn-ghost" id="refreshGithubLocalBtn">↻ Refresh</button>
+          </div>
+
+          <div class="catalog-head">Proven Official &amp; Community Repositories</div>
+          <div id="provenReposGrid" class="proven-grid"></div>
+
+          <div class="catalog-head" style="margin-top:18px;">Live GitHub Ecosystem Search (Sorted by Stars)</div>
+          <div class="filter-chips" id="ghPresetChips">
+            <button class="chip active" data-preset="all">All Ecosystems</button>
+            <button class="chip" data-preset="deepseek">DeepSeek Harness</button>
+            <button class="chip" data-preset="claude">Claude Code Plugins</button>
+            <button class="chip" data-preset="skills">Agent Skills (SKILL.md)</button>
+            <button class="chip" data-preset="mcp">MCP Servers</button>
+          </div>
+
+          <form class="pull-form" id="ghSearchForm">
+            <input type="text" id="ghSearchInput" class="mono-input" placeholder="Search GitHub (e.g. frontend, testing, capacitor, memory)…" />
+            <button type="submit" class="btn btn-gold" id="ghSearchBtn">Search GitHub</button>
+          </form>
+
+          <div class="gh-token-row">
+            <input type="password" id="ghTokenInput" class="mono-input" placeholder="Optional: GitHub token (only needed if you hit unauthenticated 60 req/hr limit)" />
+          </div>
+
+          <div id="ghSearchResults" class="gh-results-list">
+            <div class="empty-mini">Click a preset or search GitHub to discover top-starred plugins and skills.</div>
+          </div>
+        </div>
+
+        <div class="panel pad">
+          <div id="ghInspectorEmpty" class="inspector-placeholder">
+            <div class="hero-eyebrow">VERIFY BEFORE INSTALLING</div>
+            <h3>Inspect Any GitHub Plugin or Skill Repo</h3>
+            <p class="subtitle">Click <strong>Inspect</strong> on any Proven Repo or search result to inspect stars, license, <code>SKILL.md</code> files, and README before installing.</p>
+          </div>
+
+          <div id="ghInspectorBox" class="hidden">
+            <div class="section-head">
+              <div>
+                <h2 id="ghInsTitle">owner/repo</h2>
+                <div id="ghInsMeta" class="mono muted" style="font-size:11.5px;margin-top:3px;"></div>
+              </div>
+              <a id="ghInsLink" href="#" target="_blank" rel="noopener" class="mini-btn" style="text-decoration:none;">Open on GitHub ↗</a>
+            </div>
+            <p id="ghInsDesc" class="subtitle" style="margin-bottom:10px;"></p>
+            <div id="ghInsBadges" class="badge-row"></div>
+
+            <div class="action-row" style="margin:12px 0;">
+              <button class="btn btn-gold" id="ghClonePluginBtn">Clone to Lab Plugins</button>
+              <button class="btn btn-ghost" id="ghCloneWsBtn">Clone to Workspace</button>
+              <button class="mini-btn copy-btn" data-copy="ghInsMktCmd">Copy Claude /plugin cmd</button>
+            </div>
+            <pre class="code-pane short" id="ghInsMktCmd" style="margin-bottom:12px;"></pre>
+
+            <div id="ghInsSkillsSection" class="hidden" style="margin-bottom:14px;">
+              <div class="section-head">
+                <h3>Installable Agent Skills (SKILL.md)</h3>
+                <label class="inline-check">
+                  <input type="checkbox" id="ghAlsoClaudeCheck" checked />
+                  <span>Also install to Claude Code (<code>~/.claude/skills</code>)</span>
+                </label>
+              </div>
+              <div id="ghInsSkillsList" class="skill-pick-list"></div>
+            </div>
+
+            <div id="ghInsMarketSection" class="hidden" style="margin-bottom:14px;">
+              <div class="section-head">
+                <h3 id="ghInsMarketTitle">Claude Code Marketplace Plugins</h3>
+                <span class="badge badge-emerald">marketplace.json</span>
+              </div>
+              <div id="ghInsMarketList" class="skill-pick-list"></div>
+            </div>
+
+            <details class="think-card" style="background:rgba(14,24,48,0.65);border-color:var(--border);">
+              <summary style="color:var(--text-1);">README.md Preview</summary>
+              <pre class="code-pane tall" id="ghInsReadme" style="border:0;border-radius:0;"></pre>
+            </details>
+          </div>
+
+          <div class="installed-divider">
+            <div class="section-head">
+              <h3>Installed Locally</h3>
+              <span class="badge badge-emerald" id="installedCountBadge">0 skills</span>
+            </div>
+
+            <div class="catalog-head" style="margin-top:6px;">Studio Skills (Built-in + GitHub)</div>
+            <div id="ghInstalledSkillsList" class="local-list"></div>
+
+            <div class="catalog-head">Cloned GitHub Plugins</div>
+            <div id="ghClonedPluginsList" class="local-list"></div>
+
+            <div class="catalog-head">Your Existing Claude Code Plugins (~/.claude/plugins)</div>
+            <div id="ghClaudeExistingList" class="local-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 5: STUDIO BLUEPRINT                                         -->
+    <!-- ================================================================ -->
+    <section class="view" id="view-blueprint">
+      <div class="blueprint-wrap">
+        <div class="panel pad">
+          <div class="hero-eyebrow">UNIFIED ARCHITECTURE</div>
+          <h2>Golden DeepSeek Lab — The Best of Both Worlds</h2>
+          <p class="subtitle wide">
+            Combines the <strong>Golden Master App Studio</strong> (locked accessible design system, adaptive Android + Desktop shell, Capacitor APK packaging, side-by-side device preview, and automated QA) with <strong>DeepSeek Lab</strong> (local Ollama &amp; Ollama Cloud 120B brains, transparent harness X-Ray, Claude Code bridge, safety guards, and GitHub skills).
+          </p>
+
+          <div class="arch-cards">
+            <div class="arch-card">
+              <div class="arch-num">01</div>
+              <h3>Golden Master Template</h3>
+              <p>Every new app clones <code>templates/golden-app-studio/</code> into <code>projects/&lt;slug&gt;</code> (outside OneDrive) with:</p>
+              <ul>
+                <li>React 19 + Vite + strict TypeScript + Tailwind CSS v4</li>
+                <li>3 locked flagship themes (<code>precision</code>, <code>editorial</code>, <code>minimal</code>)</li>
+                <li>Accessible UI kit (48px tap targets, focus rings, adaptive <code>Sheet</code> &amp; <code>AppShell</code>)</li>
+                <li>Capacitor Android packaging + <code>AGENTS.md</code> / <code>CLAUDE.md</code> / <code>.clinerules</code></li>
+              </ul>
+            </div>
+
+            <div class="arch-card">
+              <div class="arch-num">02</div>
+              <h3>Upgraded Agent Harness</h3>
+              <p>Whether you run <code>gpt-oss:120b-cloud</code>, DeepSeek, or Claude Code Bridge:</p>
+              <ol>
+                <li>Auto-loads workspace <code>AGENTS.md</code> + your Permissions Drawer rules + active <code>SKILL.md</code></li>
+                <li>Edits cleanly with surgical <code>fs_edit</code> + <code>fs_search</code> instead of risky whole-file rewrites</li>
+                <li>Self-checks with <code>qa_verify</code> (strict TypeScript, production build, design/a11y checks)</li>
+                <li>Protected by Own-Page Guard, Shell Path Guard, and SHA-256 Skill Preview</li>
+              </ol>
+            </div>
+
+            <div class="arch-card">
+              <div class="arch-num">03</div>
+              <h3>Live Split Preview &amp; Export</h3>
+              <p>Your repeatable 4-step flagship workflow inside one window:</p>
+              <ol>
+                <li><strong>Clone:</strong> Create a new app in <strong>App Studio</strong> &amp; click <em>Install Deps</em></li>
+                <li><strong>Spec &amp; Build:</strong> Send your idea to <strong>Agent Lab</strong> or <strong>Claude Bridge</strong></li>
+                <li><strong>Inspect Live:</strong> Start Preview to compare <strong>Android Phone (390px)</strong> &amp; <strong>Desktop</strong> side-by-side</li>
+                <li><strong>Ship:</strong> Pass the <strong>QA Gate</strong>, click <em>Build Web</em>, or <em>Sync Android APK</em></li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Slide-out Permissions & No-Shutdown Control Drawer -->
+  <div class="drawer-backdrop hidden" id="permsBackdrop"></div>
+  <aside class="perms-drawer hidden" id="permsDrawer" aria-label="AI Permissions and Rules">
+    <div class="perms-header">
+      <div>
+        <div class="hero-eyebrow" style="margin-bottom:2px;">YOU ARE IN CONTROL</div>
+        <h2>Permissions &amp; Rules Drawer</h2>
+      </div>
+      <button class="icon-btn" id="closePermsDrawerBtn" title="Close">✕</button>
+    </div>
+
+    <div class="perms-body">
+      <p class="subtitle" style="margin:0 0 12px;">
+        Turn capabilities ON or OFF anytime. Everything saves automatically and applies to both <strong>DeepSeek Harness</strong> and <strong>Claude Code</strong>.
+      </p>
+
+      <div class="catalog-head" style="margin-top:4px;">1-Click Safety Presets</div>
+      <div class="preset-row">
+        <button class="mini-btn perm-preset-btn" data-perm-preset="safe">🔒 Safe Read-Only</button>
+        <button class="mini-btn perm-preset-btn" data-perm-preset="builder">🛠 Studio Builder</button>
+        <button class="mini-btn perm-preset-btn" data-perm-preset="full">⚡ Full Autonomy</button>
+      </div>
+
+      <div class="catalog-head">Capability Switches</div>
+      <div class="perm-switches">
+        <label class="perm-switch">
+          <div>
+            <strong>Read, List &amp; Search Files</strong>
+            <span>Inspect workspace code (`fs_list`, `fs_read`, `fs_search`)</span>
+          </div>
+          <input type="checkbox" id="permRead" checked />
+        </label>
+        <label class="perm-switch">
+          <div>
+            <strong>Create &amp; Surgically Edit Files</strong>
+            <span>Patch or create project files (`fs_edit`, `fs_write`)</span>
+          </div>
+          <input type="checkbox" id="permWrite" checked />
+        </label>
+        <label class="perm-switch">
+          <div>
+            <strong>Run Golden QA Verification Gate</strong>
+            <span>TypeScript check, build &amp; studio design audit (`qa_verify`)</span>
+          </div>
+          <input type="checkbox" id="permQa" checked />
+        </label>
+        <label class="perm-switch">
+          <div>
+            <strong>Run Shell, Build &amp; Test Commands</strong>
+            <span>Execute workspace CLI commands (`shell_exec`)</span>
+          </div>
+          <input type="checkbox" id="permShell" checked />
+        </label>
+        <label class="perm-switch">
+          <div>
+            <strong>Inspect Local Ollama Models</strong>
+            <span>Check installed &amp; loaded brains (`ollama_inspect`)</span>
+          </div>
+          <input type="checkbox" id="permOllama" checked />
+        </label>
+        <label class="perm-switch">
+          <div>
+            <strong>Delegate Tasks to Claude Code</strong>
+            <span>Invoke Claude Code over local/cloud Ollama (`claude_delegate`)</span>
+          </div>
+          <input type="checkbox" id="permClaude" checked />
+        </label>
+        <label class="perm-switch">
+          <div>
+            <strong>Allow Paths Outside Workspace</strong>
+            <span>Keep OFF to confine file tools and shell runner inside your workspace folder. Claude Code Full Autonomy is not covered: choose "Accept File Edits Only" for that.</span>
+          </div>
+          <input type="checkbox" id="permOutside" />
+        </label>
+      </div>
+
+      <div class="catalog-head">Stop Auto-Shutdowns &amp; Limits</div>
+      <div class="perm-limits-grid">
+        <div class="control-group">
+          <label for="permMaxStepsSelect">Agent Loop Step Limit</label>
+          <select id="permMaxStepsSelect" class="select-input">
+            <option value="0" selected>Unlimited (No Step Shutdown)</option>
+            <option value="15">15 steps</option>
+            <option value="30">30 steps</option>
+            <option value="50">50 steps</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label for="permTimeoutSelect">Command / Delegate Timeout</label>
+          <select id="permTimeoutSelect" class="select-input">
+            <option value="0" selected>No Timeout (Never Auto-Kill)</option>
+            <option value="120000">2 minutes</option>
+            <option value="300000">5 minutes</option>
+            <option value="600000">10 minutes</option>
+          </select>
+        </div>
+        <div class="control-group" style="grid-column:1 / -1;">
+          <label for="permClaudeModeSelect">Claude Code Headless Permission Mode</label>
+          <select id="permClaudeModeSelect" class="select-input">
+            <option value="bypassPermissions" selected>Full Autonomy (File Edits + Shell/Tests — No Blocks)</option>
+            <option value="acceptEdits">Accept File Edits Only (Read/Write/Edit, no shell)</option>
+            <option value="plan">Plan / Read-Only (No writes or shell)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="catalog-head">My Own Rules for the AI (Injected First)</div>
+      <textarea id="permCustomRules" rows="4" placeholder="Write your own plain-English rules here…"></textarea>
+      <p class="hint">Sent directly to both DeepSeek Harness and Claude Code on every run (before workspace AGENTS.md).</p>
+    </div>
+
+    <div class="perms-footer">
+      <span class="mono muted" id="permsSavedNote">Saved automatically</span>
+      <button class="btn btn-gold" id="donePermsDrawerBtn">Done</button>
+    </div>
+  </aside>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
