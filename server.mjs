@@ -261,6 +261,64 @@ const HARNESS_PLUGINS = {
     },
   },
 
+  skill_read_ref: {
+    id: 'skill_read_ref',
+    name: 'Studio Skill Reference Reader',
+    category: 'knowledge',
+    description: 'List or read detailed reference docs bundled inside installed skills (such as cline-sdk references).',
+    schema: {
+      type: 'function',
+      function: {
+        name: 'skill_read_ref',
+        description: 'Read a reference markdown file inside an installed studio skill (e.g. skillId="cline-sdk", refPath="references/agent/REFERENCE.md"). Omit refPath to list all available reference files in that skill.',
+        parameters: {
+          type: 'object',
+          properties: {
+            skillId: { type: 'string', description: 'Installed skill folder ID (e.g. "cline-sdk").' },
+            refPath: { type: 'string', description: 'Optional relative path inside the skill folder (e.g. "references/tools/REFERENCE.md").' },
+          },
+          required: ['skillId'],
+        },
+      },
+    },
+    async execute(args) {
+      const safeId = String(args?.skillId || '').replace(/[^a-zA-Z0-9._-]/g, '');
+      if (!safeId) return { error: 'skillId is required.' };
+      const skillRoot = path.resolve(INSTALLED_SKILLS_DIR, safeId);
+      if (!isInsideRoot(INSTALLED_SKILLS_DIR, skillRoot) || !fs.existsSync(skillRoot)) {
+        return { error: `Installed skill "${safeId}" not found.` };
+      }
+      const refPath = String(args?.refPath || '').trim();
+      if (!refPath) {
+        const files = [];
+        const walk = (dir) => {
+          for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(full);
+            else if (entry.name.endsWith('.md')) files.push(path.relative(skillRoot, full).replace(/\\/g, '/'));
+          }
+        };
+        walk(skillRoot);
+        return { skillId: safeId, files };
+      }
+      const target = path.resolve(skillRoot, refPath);
+      if (!isInsideRoot(skillRoot, target)) {
+        return { error: 'refPath must stay inside the selected skill directory.' };
+      }
+      if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        return { error: `Reference file not found: ${refPath}` };
+      }
+      const raw = fs.readFileSync(target, 'utf8');
+      const truncated = raw.length > 32000;
+      return {
+        skillId: safeId,
+        refPath,
+        content: truncated ? raw.slice(0, 32000) + '\n...[truncated at 32KB]' : raw,
+        bytes: Buffer.byteLength(raw, 'utf8'),
+      };
+    },
+  },
+
   fs_edit: {
     id: 'fs_edit',
     name: 'Surgical File Patcher',
@@ -870,7 +928,7 @@ async function handleHarnessRun(req, res) {
     );
     const enabledPlugins = Array.isArray(body.enabledPlugins)
       ? body.enabledPlugins
-      : ['fs_list', 'fs_read', 'fs_search', 'fs_edit', 'fs_write', 'qa_verify', 'shell_exec', 'ollama_inspect', 'claude_delegate'];
+      : ['fs_list', 'fs_read', 'fs_search', 'skill_read_ref', 'fs_edit', 'fs_write', 'qa_verify', 'shell_exec', 'ollama_inspect', 'claude_delegate'];
     const enabledSkills = Array.isArray(body.enabledSkills) ? body.enabledSkills : [];
     const workspace = body.workspace && fs.existsSync(body.workspace) ? body.workspace : DEFAULT_WORKSPACE;
     const think = body.think !== false;
@@ -901,14 +959,20 @@ async function handleHarnessRun(req, res) {
       composedSystemPrompt += `\n\n--- WORKSPACE GOLDEN STUDIO RULEBOOK (${workspaceRulebook.filename}) ---\n${workspaceRulebook.content}`;
     }
 
-    // 3. Enabled skills from installed-skills/ (16KB cap per skill)
+    // 3. Enabled skills from installed-skills/ (16KB cap per skill + reference index)
     const loadedSkillNames = [];
     for (const skillId of enabledSkills) {
       const safeId = String(skillId).replace(/[^a-zA-Z0-9._-]/g, '');
-      const skillFile = path.join(INSTALLED_SKILLS_DIR, safeId, 'SKILL.md');
+      const skillDir = path.join(INSTALLED_SKILLS_DIR, safeId);
+      const skillFile = path.join(skillDir, 'SKILL.md');
       if (fs.existsSync(skillFile)) {
         const content = fs.readFileSync(skillFile, 'utf8').slice(0, 16000);
-        composedSystemPrompt += `\n\n--- ACTIVE STUDIO SKILL: ${safeId} ---\n${content}`;
+        const refsDir = path.join(skillDir, 'references');
+        const hasRefs = fs.existsSync(refsDir);
+        const refHint = hasRefs
+          ? `\n\n[Note: This skill includes detailed reference docs under ./references/. Use the skill_read_ref tool with skillId="${safeId}" and refPath="references/..." to load any referenced doc on demand.]`
+          : '';
+        composedSystemPrompt += `\n\n--- ACTIVE STUDIO SKILL: ${safeId} ---\n${content}${refHint}`;
         loadedSkillNames.push(safeId);
       }
     }

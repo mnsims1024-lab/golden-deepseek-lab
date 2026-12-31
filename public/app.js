@@ -10,6 +10,7 @@ const ALL_DEFAULT_PLUGINS = [
   'fs_list',
   'fs_read',
   'fs_search',
+  'skill_read_ref',
   'fs_edit',
   'fs_write',
   'qa_verify',
@@ -25,7 +26,7 @@ const state = {
   plugins: [],
   enabledPlugins: new Set(ALL_DEFAULT_PLUGINS),
   installedSkills: [],
-  enabledSkills: new Set(['golden-studio-craft']),
+  enabledSkills: new Set(['golden-studio-craft', 'cline-sdk']),
   ghPreset: 'all',
   ghInspected: null,
   pluginCallCounts: {},
@@ -630,7 +631,13 @@ function loadSavedPermissions() {
     const raw = localStorage.getItem(PERMS_STORAGE_KEY);
     if (!raw) return;
     const saved = JSON.parse(raw);
-    if (Array.isArray(saved.enabledPlugins)) state.enabledPlugins = new Set(saved.enabledPlugins);
+    if (Array.isArray(saved.enabledPlugins)) {
+      state.enabledPlugins = new Set(saved.enabledPlugins);
+      // Auto-enable newly added read-only skill_read_ref if file reads were enabled
+      if (state.enabledPlugins.has('fs_read') && !saved.disabledPlugins?.includes('skill_read_ref')) {
+        state.enabledPlugins.add('skill_read_ref');
+      }
+    }
     if (typeof saved.allowOutsideWorkspace === 'boolean') state.allowOutsideWorkspace = saved.allowOutsideWorkspace;
     if (typeof saved.maxSteps === 'number') state.maxSteps = saved.maxSteps;
     if (typeof saved.commandTimeoutMs === 'number') state.commandTimeoutMs = saved.commandTimeoutMs;
@@ -693,6 +700,7 @@ function applyPermsFromDrawer() {
   setP('fs_list', readOn);
   setP('fs_read', readOn);
   setP('fs_search', readOn);
+  setP('skill_read_ref', readOn);
   const writeOn = $('permWrite').checked;
   setP('fs_edit', writeOn);
   setP('fs_write', writeOn);
@@ -712,7 +720,7 @@ function applyPermsFromDrawer() {
 
 function applyPermPreset(preset) {
   if (preset === 'safe') {
-    state.enabledPlugins = new Set(['fs_list', 'fs_read', 'fs_search', 'ollama_inspect', 'qa_verify']);
+    state.enabledPlugins = new Set(['fs_list', 'fs_read', 'fs_search', 'skill_read_ref', 'ollama_inspect', 'qa_verify']);
     state.allowOutsideWorkspace = false;
     state.claudePermissionMode = 'plan';
     state.maxSteps = 15;
@@ -956,7 +964,7 @@ function bumpPluginCallCount(name) {
   }
 }
 
-const AUTO_COLLAPSE_TOOLS = new Set(['fs_list', 'fs_read', 'fs_search', 'ollama_inspect']);
+const AUTO_COLLAPSE_TOOLS = new Set(['fs_list', 'fs_read', 'fs_search', 'skill_read_ref', 'ollama_inspect']);
 
 function appendToolCard(assistantEl, name, args, result) {
   const card = document.createElement('details');
