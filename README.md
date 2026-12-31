@@ -8,8 +8,8 @@ Golden DeepSeek Lab combines a **Golden Master App Studio** (locked accessible d
 
 ## Visual Tour
 
-### 1. Planning Room — Plan Everything & Prep Tools Before Committing to a Build
-Describe what you want, check off every screen and feature, choose whether to create a new Golden App or build inside an existing folder, prep your tools, skills, and permissions, let AI expand your blueprint, and commit straight into a smooth build.
+### 1. Planning Room — Plan Everything, Attach Files & Prep Tools Before Building
+Describe what you want, drag-and-drop or **📎 Upload Files** (screenshots, logos, specs, CSV/JSON, or code), check off every screen and feature, choose whether to create a new Golden App or build inside an existing folder, prep your tools, skills, and permissions, let AI expand your blueprint, and commit straight into a smooth build.
 
 ![Golden DeepSeek Lab Planning Room](docs/screenshots/planning-room.png)
 
@@ -18,13 +18,13 @@ Create or open a project, inspect it live in side-by-side **Android Phone (`360p
 
 ![Golden DeepSeek Lab App Studio with Live Phone and Desktop Split Preview](docs/screenshots/app-studio.png)
 
-### 3. Artifact Room — Saved Plans, QA Reports, Created Files & 1-Click App Download
-Every saved blueprint (`PLAN.md`), automated `QA-REPORT.md`, saved AI deliverable, web build (`dist/`), Android `.apk`, and created project file is gathered in one room—preview any file or download your **Complete App + All Files (`.zip`)** straight to your computer.
+### 3. Artifact Room — Saved Plans, Uploads, QA Reports, Created Files & 1-Click App Download
+Every saved blueprint (`PLAN.md`), uploaded reference file or logo (`uploads/` with live image preview!), automated `QA-REPORT.md`, saved AI deliverable, web build (`dist/`), Android `.apk`, and created project file is gathered in one room—upload new assets anytime, preview any file or image, or download your **Complete App + All Files (`.zip`)** straight to your computer.
 
 ![Golden DeepSeek Lab Artifact Room with Zip and File Downloads](docs/screenshots/artifact-room.png)
 
-### 4. Agent Lab — 10 Modular Harness Plugins, Live X-Ray & Built-In Studio Skills
-Watch `<think>` reasoning streams, surgical code edits (`fs_edit` / `fs_search`), automatic `AGENTS.md` rulebook loading, collapsible tool cards, 1-click **Save to Artifact Room**, and built-in skills (`golden-studio-craft` + `cline-sdk` v0.2.0 with 16 on-demand reference docs).
+### 4. Agent Lab — 10 Modular Harness Plugins, File Attachments, Live X-Ray & Built-In Studio Skills
+Attach reference docs, CSV/JSON data, code, or mockup screenshots directly in the composer (`📎 Attach` or drag-and-drop — vision-safe for both multimodal and text-only models!), watch `<think>` reasoning streams, surgical code edits (`fs_edit` / `fs_search`), automatic `AGENTS.md` rulebook loading, collapsible tool cards, 1-click **Save to Artifact Room**, and built-in skills (`golden-studio-craft` + `cline-sdk` v0.2.0 with 16 on-demand reference docs).
 
 ![Golden DeepSeek Lab Agent Lab with Harness Plugins and Live X-Ray](docs/screenshots/agent-lab.png)
 

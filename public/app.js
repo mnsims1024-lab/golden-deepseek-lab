@@ -47,6 +47,8 @@ const state = {
   sessionId: null,
   messages: [],
   traceEvents: [],
+  labAttachments: [],
+  claudeAttachments: [],
   abortController: null,
   claudeAbortController: null,
 };
@@ -1058,7 +1060,23 @@ async function runHarnessPrompt(promptText) {
   }
   if (state.abortController) return;
 
-  appendUserBubble(promptText);
+  const ws = $('workspaceInput').value.trim();
+  let readyAttachments = [];
+  if (state.labAttachments.length > 0) {
+    try {
+      readyAttachments = await ensureAttachmentsUploaded(ws, state.labAttachments);
+      state.labAttachments = [];
+      renderLabAttachments();
+    } catch (err) {
+      toast(`Upload failed: ${err.message}`);
+      return;
+    }
+  }
+
+  const bubbleLabel = readyAttachments.length
+    ? `${promptText}\n\n📎 Attached: ${readyAttachments.map((a) => a.relPath || a.name).join(', ')}`
+    : promptText;
+  appendUserBubble(bubbleLabel);
   const assistantEl = createAssistantBubble(state.activeModel);
   const contentEl = assistantEl.querySelector('.msg-content');
 
@@ -1104,6 +1122,15 @@ async function runHarnessPrompt(promptText) {
         sessionId: state.sessionId,
         model: state.activeModel,
         prompt: promptText,
+        attachments: readyAttachments.map((a) => ({
+          name: a.name,
+          relPath: a.relPath,
+          mimeType: a.mimeType,
+          bytes: a.bytes,
+          isImage: a.isImage,
+          base64: a.isImage ? a.base64 : undefined,
+          textExcerpt: a.textExcerpt,
+        })),
         messages: state.messages,
         systemPrompt: $('sysPromptInput').value || DEFAULT_SYSTEM_PROMPT,
         enabledPlugins: [...state.enabledPlugins],
@@ -1434,6 +1461,22 @@ async function runClaudeLive(prompt) {
   $('stopClaudeBtn').classList.remove('hidden');
   state.claudeAbortController = new AbortController();
 
+  let finalClaudePrompt = prompt;
+  if (state.claudeAttachments.length > 0) {
+    try {
+      const ws = $('workspaceInput').value.trim();
+      const uploaded = await ensureAttachmentsUploaded(ws, state.claudeAttachments);
+      state.claudeAttachments = [];
+      renderClaudeAttachments();
+      const block = uploaded
+        .map((a) => `- \`${a.relPath || a.name}\`${a.textExcerpt ? `:\n\`\`\`\n${a.textExcerpt.slice(0, 4000)}\n\`\`\`` : ' (saved in workspace uploads/)'}`)
+        .join('\n');
+      finalClaudePrompt += `\n\n--- USER ATTACHED REFERENCE FILES ---\n${block}`;
+    } catch (err) {
+      toast(`Upload failed: ${err.message}`);
+    }
+  }
+
   let liveStreamDiv = null;
   let liveStreamText = '';
   let liveThinkText = '';
@@ -1490,7 +1533,7 @@ async function runClaudeLive(prompt) {
       '/api/claude/run',
       {
         model,
-        prompt,
+        prompt: finalClaudePrompt,
         workspace: $('workspaceInput').value.trim(),
         claudePath: $('claudePathInput').value.trim(),
         permissionMode: state.claudePermissionMode,
@@ -2196,6 +2239,7 @@ const planState = {
     { text: 'Loading skeleton, Empty state & Error fallback', checked: true },
     { text: 'Search, filter & easy export', checked: true },
   ],
+  attachments: [],
 };
 
 function slugifyClient(str) {
@@ -2378,6 +2422,11 @@ function buildPlanMarkdownFromChecklist() {
   const engine = $('planEngineSelect').value === 'claude' ? 'Claude Code × Ollama Bridge' : 'Agent Lab (DeepSeek Harness)';
   const model = $('planModelSelect').value || state.activeModel || '(selected model)';
   const skills = [...state.enabledSkills];
+  const attSection = planState.attachments.length
+    ? `\n## 6. Attached Reference Files (saved in \`uploads/\`)\n${planState.attachments
+        .map((a) => `- \`uploads/${a.name}\` (${formatFileSize(a.bytes)}${a.isImage ? ', image/mockup' : ''})`)
+        .join('\n')}\n`
+    : '';
 
   return `# ${appName} — Golden Studio Build Blueprint
 
@@ -2401,7 +2450,7 @@ ${features.length ? features.join('\n') : '- [ ] Core user workflow with Zod val
 - **Active Tools (${state.enabledPlugins.size}):** ${[...state.enabledPlugins].join(', ')}
 - **Active Skills:** ${skills.length ? skills.join(', ') : 'None'}
 - **Standards:** Follow \`AGENTS.md\`, reuse \`src/components/ui/*\` + Lucide icons, strict 8px spacing grid, 48px mobile touch targets, Loading/Empty/Error states, and verify with \`qa_verify\` before finishing.
-`;
+${attSection}`;
 }
 
 async function resolveOrCreatePlanWorkspace() {
@@ -2459,6 +2508,12 @@ async function handlePlanAiDraft() {
           $('planPlatWeb').checked ? 'Web / Desktop' : null,
           $('planPlatAndroid').checked ? 'Android APK (Capacitor)' : null,
         ].filter(Boolean),
+        attachments: planState.attachments.map((a) => ({
+          name: a.name,
+          relPath: a.relPath || `uploads/${a.name}`,
+          isImage: a.isImage,
+          textExcerpt: a.textExcerpt,
+        })),
       }),
     });
     let res;
@@ -2481,6 +2536,12 @@ async function handlePlanAiDraft() {
 async function handlePlanSaveToArtifacts() {
   try {
     const ws = await resolveOrCreatePlanWorkspace();
+    let uploaded = [];
+    if (planState.attachments.length > 0) {
+      uploaded = await ensureAttachmentsUploaded(ws, planState.attachments);
+      planState.attachments = uploaded;
+      renderPlanAttachments();
+    }
     let blueprint = $('planBlueprintEditor').value.trim();
     if (!blueprint) {
       blueprint = buildPlanMarkdownFromChecklist();
@@ -2494,7 +2555,7 @@ async function handlePlanSaveToArtifacts() {
       category: 'plan',
       content: blueprint,
     });
-    return { ws, blueprint };
+    return { ws, blueprint, uploaded };
   } catch (err) {
     toast(err.message);
     return null;
@@ -2531,15 +2592,23 @@ EXECUTION INSTRUCTIONS:
 
     const engine = $('planEngineSelect').value;
     if (engine === 'claude') {
+      if (saved.uploaded?.length) {
+        state.claudeAttachments = [...saved.uploaded];
+        renderClaudeAttachments();
+      }
       $('claudePromptInput').value = buildPrompt;
       switchTab('claude');
       $('claudePromptInput').focus();
-      toast('Plan saved to Artifact Room & loaded into Claude Bridge — click Run Claude Code!');
+      toast('Plan & uploads saved to Artifact Room and loaded into Claude Bridge!');
     } else {
+      if (saved.uploaded?.length) {
+        state.labAttachments = [...saved.uploaded];
+        renderLabAttachments();
+      }
       $('promptInput').value = buildPrompt;
       switchTab('lab');
       $('promptInput').focus();
-      toast('Plan saved to Artifact Room & loaded into Agent Lab — press Run Harness!');
+      toast('Plan & uploads saved to Artifact Room and loaded into Agent Lab — press Run Harness!');
     }
   } finally {
     btn.disabled = false;
@@ -2782,6 +2851,7 @@ function renderArtifactRoom() {
   // 3. All Created Project Files
   const files = (d.files || []).filter((f) => {
     if (filter === 'artifacts' && f.group !== 'artifacts') return false;
+    if (filter === 'uploads' && f.group !== 'uploads') return false;
     if (filter === 'ai' && !f.aiTouched) return false;
     if (filter === 'source' && f.group !== 'source') return false;
     if (filter === 'builds' && f.group !== 'web-build' && !f.name.toLowerCase().endsWith('.apk')) return false;
@@ -2863,13 +2933,15 @@ async function openArtifactFilePreview(relPath) {
 
     artifactState.selectedContent = res.content || '';
     artifactState.selectedName = res.name || relPath;
+    artifactState.selectedIsImage = Boolean(res.isImage);
+    artifactState.selectedWorkspace = ws;
     const isMd = /\.md$/i.test(res.name || '');
     artifactState.renderMarkdownMode = isMd;
 
     $('artViewerTitle').textContent = res.name;
     $('artViewerMeta').textContent = `${res.relPath} · ${formatFileSize(res.bytes)} · updated ${(res.updatedAt || '').slice(0, 19).replace('T', ' ')}`;
-    $('artToggleRenderBtn').classList.toggle('hidden', !isMd);
-    $('artCopyFileBtn').classList.toggle('hidden', Boolean(res.isBinary));
+    $('artToggleRenderBtn').classList.toggle('hidden', !isMd || artifactState.selectedIsImage);
+    $('artCopyFileBtn').classList.toggle('hidden', Boolean(res.isBinary) || artifactState.selectedIsImage);
     $('artDownloadSingleBtn').classList.remove('hidden');
 
     renderArtifactViewerContent();
@@ -2881,6 +2953,15 @@ async function openArtifactFilePreview(relPath) {
 
 function renderArtifactViewerContent() {
   const body = $('artViewerBody');
+  if (artifactState.selectedIsImage) {
+    const imgUrl = `/api/studio/artifacts/file?workspace=${encodeURIComponent(artifactState.selectedWorkspace)}&relPath=${encodeURIComponent(artifactState.selectedRelPath)}&raw=1&t=${Date.now()}`;
+    body.innerHTML = `
+      <div class="artifact-img-preview">
+        <img src="${imgUrl}" alt="${escHtml(artifactState.selectedName)}" />
+        <div class="mono muted" style="font-size:11.5px;">Saved at <code>${escHtml(artifactState.selectedRelPath)}</code> — ready for your builder or download.</div>
+      </div>`;
+    return;
+  }
   if (artifactState.renderMarkdownMode) {
     body.innerHTML = `<div class="artifact-md-view">${renderMarkdown(artifactState.selectedContent)}</div>`;
   } else {
@@ -2962,6 +3043,231 @@ function initArtifactRoom() {
       content: `# ${title.trim()}\n\n${content}\n`,
     });
     if (saved) openArtifactFilePreview(saved.relPath);
+  });
+  initFileUploads();
+}
+
+// ===========================================================================
+// FILE UPLOADS — Planning Room, Agent Lab, Claude Bridge & Artifact Room
+// ===========================================================================
+const TEXT_EXT_RE = /\.(md|txt|json|csv|tsv|xml|ya?ml|toml|html?|css|scss|m?js|cjs|jsx|tsx?|py|sh|bat|ps1|sql|log|svg)$/i;
+const IMG_EXT_RE = /\.(png|jpe?g|webp|gif|svg|ico)$/i;
+
+function readBrowserFile(file) {
+  return new Promise((resolve, reject) => {
+    if (file.size > 15 * 1024 * 1024) {
+      return reject(new Error(`"${file.name}" is larger than 15 MB.`));
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || '');
+      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      const isImage = /^image\//i.test(file.type) || IMG_EXT_RE.test(file.name);
+      const isText = /^text\/|application\/(json|xml|javascript)/i.test(file.type) || TEXT_EXT_RE.test(file.name);
+      let textExcerpt = '';
+      if (isText) {
+        try {
+          const txt = await file.text();
+          textExcerpt = txt.length > 6000 ? `${txt.slice(0, 6000)}\n...[truncated at 6KB]` : txt;
+        } catch {}
+      }
+      resolve({
+        name: file.name,
+        mimeType: file.type || (isImage ? 'image/png' : 'application/octet-stream'),
+        bytes: file.size,
+        isImage,
+        isText,
+        dataUrl: isImage ? dataUrl : '',
+        base64,
+        textExcerpt,
+        uploaded: false,
+        relPath: '',
+      });
+    };
+    reader.onerror = () => reject(new Error(`Could not read "${file.name}"`));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function readBrowserFiles(fileList) {
+  const arr = Array.from(fileList || []).slice(0, 15);
+  const out = [];
+  for (const f of arr) {
+    try {
+      out.push(await readBrowserFile(f));
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+  return out;
+}
+
+async function ensureAttachmentsUploaded(workspace, attachments) {
+  const ws = (workspace || '').trim();
+  if (!ws) throw new Error('Select or create a project workspace before uploading files.');
+  const pending = attachments.filter((a) => !a.uploaded);
+  if (pending.length === 0) return attachments;
+
+  const rawRes = await fetch('/api/studio/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      workspace: ws,
+      files: pending.map((a) => ({
+        name: a.name,
+        mimeType: a.mimeType,
+        base64: a.base64,
+      })),
+    }),
+  });
+  let res;
+  try {
+    res = await rawRes.json();
+  } catch {
+    throw new Error('Server needs a quick restart — double-click Golden DeepSeek Lab on your Desktop.');
+  }
+  if (!rawRes.ok || res.error) throw new Error(res.error || `Upload HTTP ${rawRes.status}`);
+
+  const byName = new Map((res.files || []).map((f) => [f.name, f]));
+  const updated = attachments.map((a) => {
+    const match = byName.get(a.name) || (res.files || []).find((f) => f.name.toLowerCase() === a.name.toLowerCase());
+    if (!match) return a;
+    return {
+      ...a,
+      uploaded: true,
+      relPath: match.relPath,
+      textExcerpt: match.textExcerpt || a.textExcerpt,
+    };
+  });
+  refreshArtifactRoom();
+  return updated;
+}
+
+function renderAttachmentChips(containerEl, list, onRemove) {
+  if (!containerEl) return;
+  if (!list.length) {
+    containerEl.innerHTML = '';
+    if (containerEl.id !== 'planAttachmentsList') containerEl.classList.add('hidden');
+    return;
+  }
+  containerEl.classList.remove('hidden');
+  containerEl.innerHTML = list
+    .map(
+      (a, idx) => `
+      <div class="attach-chip" title="${escHtml(a.relPath || a.name)}">
+        ${a.isImage && a.dataUrl ? `<img src="${a.dataUrl}" alt="" />` : '<span>📄</span>'}
+        <span class="attach-chip-name">${escHtml(a.name)}</span>
+        <span class="attach-chip-size">${formatFileSize(a.bytes)}</span>
+        <button type="button" class="attach-chip-rm" data-rm-idx="${idx}" title="Remove">✕</button>
+      </div>`
+    )
+    .join('');
+
+  containerEl.querySelectorAll('.attach-chip-rm').forEach((btn) => {
+    btn.addEventListener('click', () => onRemove(Number(btn.dataset.rmIdx)));
+  });
+}
+
+function renderPlanAttachments() {
+  renderAttachmentChips($('planAttachmentsList'), planState.attachments, (idx) => {
+    planState.attachments.splice(idx, 1);
+    renderPlanAttachments();
+  });
+}
+
+function renderLabAttachments() {
+  renderAttachmentChips($('labAttachmentsBar'), state.labAttachments, (idx) => {
+    state.labAttachments.splice(idx, 1);
+    renderLabAttachments();
+  });
+}
+
+function renderClaudeAttachments() {
+  renderAttachmentChips($('claudeAttachmentsBar'), state.claudeAttachments, (idx) => {
+    state.claudeAttachments.splice(idx, 1);
+    renderClaudeAttachments();
+  });
+}
+
+function wireDropZone(el, onFiles) {
+  if (!el) return;
+  ['dragenter', 'dragover'].forEach((ev) => {
+    el.addEventListener(ev, (e) => {
+      e.preventDefault();
+      el.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach((ev) => {
+    el.addEventListener(ev, (e) => {
+      e.preventDefault();
+      el.classList.remove('dragover');
+    });
+  });
+  el.addEventListener('drop', (e) => {
+    if (e.dataTransfer?.files?.length) onFiles(e.dataTransfer.files);
+  });
+}
+
+function initFileUploads() {
+  // 1. Planning Room uploads
+  const addPlanFiles = async (fileList) => {
+    const items = await readBrowserFiles(fileList);
+    if (!items.length) return;
+    planState.attachments.push(...items);
+    renderPlanAttachments();
+    toast(`Attached ${items.length} file(s) to your plan`);
+  };
+  $('planAttachBtn')?.addEventListener('click', () => $('planFileInput')?.click());
+  $('planDropZone')?.addEventListener('click', () => $('planFileInput')?.click());
+  $('planFileInput')?.addEventListener('change', (e) => {
+    addPlanFiles(e.target.files);
+    e.target.value = '';
+  });
+  wireDropZone($('planDropZone'), addPlanFiles);
+
+  // 2. Agent Lab composer uploads + drag-and-drop
+  const addLabFiles = async (fileList) => {
+    const items = await readBrowserFiles(fileList);
+    if (!items.length) return;
+    state.labAttachments.push(...items);
+    renderLabAttachments();
+    toast(`Attached ${items.length} file(s) — will upload into workspace uploads/ on send`);
+  };
+  $('labAttachBtn')?.addEventListener('click', () => $('labFileInput')?.click());
+  $('labFileInput')?.addEventListener('change', (e) => {
+    addLabFiles(e.target.files);
+    e.target.value = '';
+  });
+  wireDropZone($('chatForm'), addLabFiles);
+
+  // 3. Claude Bridge composer uploads
+  const addClaudeFiles = async (fileList) => {
+    const items = await readBrowserFiles(fileList);
+    if (!items.length) return;
+    state.claudeAttachments.push(...items);
+    renderClaudeAttachments();
+    toast(`Attached ${items.length} file(s) for Claude Bridge`);
+  };
+  $('claudeAttachBtn')?.addEventListener('click', () => $('claudeFileInput')?.click());
+  $('claudeFileInput')?.addEventListener('change', (e) => {
+    addClaudeFiles(e.target.files);
+    e.target.value = '';
+  });
+
+  // 4. Artifact Room direct uploads
+  $('artUploadBtn')?.addEventListener('click', () => $('artFileInput')?.click());
+  $('artFileInput')?.addEventListener('change', async (e) => {
+    const items = await readBrowserFiles(e.target.files);
+    e.target.value = '';
+    if (!items.length) return;
+    const ws = artifactState.data?.workspace || ($('workspaceInput').value || state.workspace || '').trim();
+    try {
+      const saved = await ensureAttachmentsUploaded(ws, items);
+      toast(`Uploaded ${saved.length} file(s) into uploads/`);
+      if (saved[0]?.relPath) openArtifactFilePreview(saved[0].relPath);
+    } catch (err) {
+      toast(`Upload failed: ${err.message}`);
+    }
   });
 }
 

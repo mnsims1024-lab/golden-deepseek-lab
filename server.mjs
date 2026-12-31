@@ -25,6 +25,7 @@ import {
   listProjectArtifacts,
   readProjectFileSafe,
   buildProjectZip,
+  saveUploadedFiles,
 } from './studio-engine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -697,8 +698,8 @@ function readBody(req) {
     let data = '';
     req.on('data', (chunk) => {
       data += chunk;
-      if (data.length > 5_000_000) {
-        reject(new Error('Body too large'));
+      if (data.length > 26_000_000) {
+        reject(new Error('Body too large (max 25 MB)'));
         req.destroy();
       }
     });
@@ -984,10 +985,32 @@ async function handleHarnessRun(req, res) {
     }
 
     const priorMessages = Array.isArray(body.messages) ? body.messages : [];
+    const attachments = Array.isArray(body.attachments) ? body.attachments : [];
+    let finalUserPrompt = prompt;
+    const userImages = [];
+
+    if (attachments.length > 0) {
+      const blocks = attachments.map((att) => {
+        const header = `- File: \`${att.relPath || att.name}\` (${att.mimeType || 'file'}, ${att.bytes || 0} bytes)`;
+        if (att.isImage && att.base64) {
+          userImages.push(String(att.base64).replace(/^data:[^;]+;base64,/, ''));
+          return `${header} [Image attached — also saved in workspace at \`${att.relPath || att.name}\` so you can copy it into \`public/\` or \`src/assets/\` if requested]`;
+        }
+        if (att.textExcerpt) {
+          return `${header}\n\`\`\`\n${String(att.textExcerpt).slice(0, 6000)}\n\`\`\``;
+        }
+        return `${header} [Saved in workspace — inspect with fs_read if text or copy as asset]`;
+      });
+      finalUserPrompt += `\n\n--- USER ATTACHED REFERENCE FILES ---\n${blocks.join('\n\n')}`;
+    }
+
+    const userMsg = { role: 'user', content: finalUserPrompt };
+    if (userImages.length > 0) userMsg.images = userImages;
+
     const messages = [
       { role: 'system', content: composedSystemPrompt },
       ...priorMessages,
-      { role: 'user', content: prompt },
+      userMsg,
     ];
 
     const activeToolSchemas = enabledPlugins.map((id) => HARNESS_PLUGINS[id]?.schema).filter(Boolean);
@@ -1080,6 +1103,17 @@ async function handleHarnessRun(req, res) {
           send('harness_notice', {
             step,
             message: `Model "${model}" does not accept the native "think" flag — switched to <think> tag detection.`,
+          });
+          upstream = await fetch(`${OLLAMA_BASE}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestPayload),
+          });
+        } else if (/image|vision|multimodal/i.test(errText) && messages.some((m) => Array.isArray(m.images) && m.images.length)) {
+          for (const m of messages) delete m.images;
+          send('harness_notice', {
+            step,
+            message: `Model "${model}" is text-only and cannot view images directly — your image file is still saved in workspace uploads/ so the builder can use it as an app asset.`,
           });
           upstream = await fetch(`${OLLAMA_BASE}/api/chat`, {
             method: 'POST',
@@ -1330,6 +1364,13 @@ async function handleStudioPlanDraft(req, res) {
     const sys =
       'You are the Golden DeepSeek Lab Planning Architect. Help the user finalize a complete, practical, crystal-clear Screen-by-Screen App Blueprint BEFORE any code is written. Keep it well-structured in Markdown with: 1) Product Summary & Target Users, 2) Screen-by-Screen UI Spec (each screen, primary actions, mobile bottom-nav vs desktop layout), 3) Data Model & Local/Offline Storage, 4) Required States (Loading, Empty, Error), 5) Recommended Tools/Skills/Permissions Prep, and 6) Anything Missing or Worth Deciding Before Building.';
 
+    const attachments = Array.isArray(body.attachments) ? body.attachments : [];
+    const attBlock = attachments.length
+      ? `\n\nAttached Reference Files:\n${attachments
+          .map((a) => `- ${a.relPath || a.name}${a.textExcerpt ? `:\n\`\`\`\n${String(a.textExcerpt).slice(0, 3500)}\n\`\`\`` : ' (image/asset saved in uploads/)'}`)
+          .join('\n')}`
+      : '';
+
     const userMsg = `App Name: ${appName}
 Design Theme: ${theme}
 Targets: ${platforms.join(', ')}
@@ -1337,7 +1378,7 @@ Initial Screens Listed: ${screens.length ? screens.join(', ') : '(none yet — s
 Initial Features Listed: ${features.length ? features.join(', ') : '(none yet — suggest core features)'}
 
 User Description:
-${idea}
+${idea}${attBlock}
 
 Draft a thorough, builder-ready Golden Studio Blueprint in clean Markdown so the builder agent can execute smoothly from start to finish.`;
 
@@ -1401,21 +1442,43 @@ async function handleStudioArtifactDelete(req, res) {
   }
 }
 
+async function handleStudioUpload(req, res) {
+  try {
+    const body = await readBody(req);
+    const ws = body.workspace || DEFAULT_WORKSPACE;
+    const out = saveUploadedFiles(ws, body.files);
+    sendJson(res, 200, out);
+  } catch (err) {
+    sendJson(res, 400, { error: err.message });
+  }
+}
+
 async function handleStudioArtifactFile(res, urlObj) {
   try {
     const ws = urlObj.searchParams.get('workspace') || DEFAULT_WORKSPACE;
     const relPath = urlObj.searchParams.get('relPath') || '';
     const download = urlObj.searchParams.get('download') === '1';
+    const rawMode = urlObj.searchParams.get('raw') === '1';
     const info = readProjectFileSafe(ws, relPath);
 
-    if (download) {
+    if (download || rawMode) {
       const safeName = info.name.replace(/["\\\r\n]/g, '_');
-      res.writeHead(200, {
-        'Content-Type': 'application/octet-stream',
-        'Content-Disposition': `attachment; filename="${safeName}"`,
+      const imgMime = {
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.webp': 'image/webp',
+        '.gif': 'image/gif',
+        '.svg': 'image/svg+xml',
+        '.ico': 'image/x-icon',
+      };
+      const headers = {
+        'Content-Type': rawMode ? imgMime[info.ext] || 'application/octet-stream' : 'application/octet-stream',
         'Content-Length': String(info.bytes),
         'Cache-Control': 'no-store',
-      });
+      };
+      if (download) headers['Content-Disposition'] = `attachment; filename="${safeName}"`;
+      res.writeHead(200, headers);
       return fs.createReadStream(info.fullPath).pipe(res);
     }
 
@@ -2215,6 +2278,7 @@ const server = http.createServer(async (req, res) => {
 
     // Planning Room & Artifact Room routes
     if (req.method === 'POST' && pathname === '/api/studio/plan/draft') return await handleStudioPlanDraft(req, res);
+    if (req.method === 'POST' && pathname === '/api/studio/upload') return await handleStudioUpload(req, res);
     if (req.method === 'GET' && pathname === '/api/studio/artifacts') return await handleStudioArtifactsList(res, urlObj);
     if (req.method === 'POST' && pathname === '/api/studio/artifacts/save') return await handleStudioArtifactSave(req, res);
     if (req.method === 'POST' && pathname === '/api/studio/artifacts/delete') return await handleStudioArtifactDelete(req, res);

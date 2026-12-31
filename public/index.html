@@ -133,6 +133,18 @@
 
             <div class="plan-list-box">
               <div class="section-head" style="margin-bottom:6px;">
+                <h3>Reference Files, Mockups &amp; Docs</h3>
+                <button type="button" class="mini-btn" id="planAttachBtn">📎 Upload Files</button>
+              </div>
+              <input type="file" id="planFileInput" class="hidden" multiple />
+              <div class="upload-dropzone" id="planDropZone">
+                Drop screenshots, logos, specs, CSV/JSON, or code files here — or click <strong>Upload Files</strong>. Saved into <code>uploads/</code> for your builder.
+              </div>
+              <div id="planAttachmentsList" class="attach-chips"></div>
+            </div>
+
+            <div class="plan-list-box">
+              <div class="section-head" style="margin-bottom:6px;">
                 <h3>Screens &amp; Pages</h3>
                 <span class="mono muted" id="planScreensCount">3 items</span>
               </div>
@@ -551,13 +563,16 @@
           </div>
 
           <form class="composer" id="chatForm">
-            <textarea id="promptInput" rows="2" placeholder="Describe the feature or UI spec to build in your Golden Studio workspace… (Enter to run, Shift+Enter for newline)"></textarea>
+            <input type="file" id="labFileInput" class="hidden" multiple />
+            <div id="labAttachmentsBar" class="attach-chips hidden"></div>
+            <textarea id="promptInput" rows="2" placeholder="Describe the feature or UI spec to build in your Golden Studio workspace… (or drop files/screenshots here)"></textarea>
             <div class="composer-actions">
               <div class="composer-meta">
                 <span id="sessionBadge" class="mono muted">Session: new</span>
                 <span id="liveMetricsSummary" class="mono muted"></span>
               </div>
               <div class="composer-buttons">
+                <button type="button" class="btn btn-ghost" id="labAttachBtn" title="Attach reference docs, CSV/JSON, code, logos, or mockup screenshots">📎 Attach</button>
                 <button type="button" class="btn btn-ghost hidden" id="stopRunBtn">Stop</button>
                 <button type="submit" class="btn btn-gold" id="sendPromptBtn">
                   Run Harness <span class="kbd">↵</span>
@@ -666,6 +681,8 @@
           </div>
 
           <div class="artifact-download-actions">
+            <input type="file" id="artFileInput" class="hidden" multiple />
+            <button type="button" class="btn btn-ghost" id="artUploadBtn" title="Upload files, logos, specs, or data directly into this project's uploads/ folder">⬆ Upload Files</button>
             <button type="button" class="btn btn-gold" id="artDownloadFullBtn">⬇ Download Complete App + All Files (.zip)</button>
             <button type="button" class="btn btn-secondary" id="artDownloadDistBtn">⬇ Web Build Only (dist.zip)</button>
             <button type="button" class="btn btn-ghost" id="artDownloadArtBtn">⬇ Plans &amp; Reports (.zip)</button>
@@ -681,6 +698,7 @@
               <div class="filter-chips" id="artFilterChips">
                 <button class="chip active" data-art-filter="all">All</button>
                 <button class="chip" data-art-filter="artifacts">Plans &amp; Reports</button>
+                <button class="chip" data-art-filter="uploads">Uploads</button>
                 <button class="chip" data-art-filter="ai">AI Created/Edited</button>
                 <button class="chip" data-art-filter="source">App Source (src/)</button>
                 <button class="chip" data-art-filter="builds">Builds &amp; APKs</button>
@@ -930,10 +948,13 @@
               <span class="badge">stream-json</span>
             </div>
             <form id="claudeRunForm" class="claude-run-form">
+              <input type="file" id="claudeFileInput" class="hidden" multiple />
+              <div id="claudeAttachmentsBar" class="attach-chips hidden"></div>
               <textarea id="claudePromptInput" rows="3" placeholder="Ask Claude Code to build a new screen, refactor components, or fix QA issues inside your active Golden Studio project…"></textarea>
               <div class="action-row space-between">
                 <span class="hint">Auto-reads <code>CLAUDE.md</code> + injects your Permissions Drawer rules.</span>
                 <div class="composer-buttons">
+                  <button type="button" class="btn btn-ghost" id="claudeAttachBtn" title="Attach files into workspace uploads/">📎 Attach</button>
                   <button type="button" class="btn btn-ghost hidden" id="stopClaudeBtn">Stop</button>
                   <button type="submit" class="btn btn-gold" id="runClaudeBtn">Run Claude Code on Ollama</button>
                 </div>

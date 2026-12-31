@@ -2423,3 +2423,96 @@ details.tool-card[open] > summary.tool-card-head {
 @media (max-width: 920px) {
   .planning-grid, .artifact-grid { grid-template-columns: 1fr; }
 }
+
+/* ============================================================================
+   FILE UPLOAD DROPZONES, ATTACHMENT CHIPS & IMAGE PREVIEWER
+   ============================================================================ */
+.upload-dropzone {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 9px;
+  padding: 10px 12px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-2);
+  background: rgba(4, 8, 18, 0.55);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.upload-dropzone:hover,
+.upload-dropzone.dragover {
+  border-color: var(--gold);
+  background: rgba(245, 184, 46, 0.09);
+  color: var(--text-0);
+}
+
+.composer.dragover {
+  outline: 2px dashed var(--gold);
+  outline-offset: -4px;
+  background: rgba(245, 184, 46, 0.06);
+}
+
+.attach-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(14, 24, 48, 0.85);
+  border: 1px solid var(--gold-border);
+  font-size: 11.5px;
+  color: var(--text-0);
+  max-width: 240px;
+}
+.attach-chip img {
+  width: 22px;
+  height: 22px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.attach-chip-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.attach-chip-size {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+.attach-chip-rm {
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  cursor: pointer;
+  padding: 0 3px;
+  font-size: 12px;
+}
+.attach-chip-rm:hover {
+  color: var(--rose);
+}
+
+.artifact-img-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+}
+.artifact-img-preview img {
+  max-width: 100%;
+  max-height: 520px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  background: repeating-conic-gradient(#121a2d 0% 25%, #0c1222 0% 50%) 50% / 16px 16px;
+}

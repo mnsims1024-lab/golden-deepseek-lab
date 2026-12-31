@@ -863,14 +863,25 @@ export function listProjectArtifacts(workspace) {
   const apks = [];
 
   function walk(dir, depth = 0) {
-    if (depth > 8 || files.length > 600) return;
+    if (depth > 8 || files.length > 800) return;
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
       return;
     }
+    // At workspace root, prioritize artifacts/, uploads/, src/, and dist/ first so large cloned subdirs never crowd them out
+    if (depth === 0) {
+      const priority = new Map([['artifacts', 0], ['uploads', 1], ['src', 2], ['dist', 3]]);
+      entries.sort((a, b) => {
+        const pa = priority.has(a.name) ? priority.get(a.name) : 99;
+        const pb = priority.has(b.name) ? priority.get(b.name) : 99;
+        if (pa !== pb) return pa - pb;
+        return a.name.localeCompare(b.name);
+      });
+    }
     for (const entry of entries) {
+      if (files.length > 800) break;
       const full = path.join(dir, entry.name);
       const rel = path.relative(ws, full).replace(/\\/g, '/');
       if (entry.isDirectory()) {
@@ -892,11 +903,13 @@ export function listProjectArtifacts(workspace) {
         if (rel === 'artifacts/manifest.json') continue;
         const group = rel.startsWith('artifacts/')
           ? 'artifacts'
-          : rel.startsWith('src/')
-            ? 'source'
-            : rel.startsWith('dist/')
-              ? 'web-build'
-              : 'config';
+          : rel.startsWith('uploads/')
+            ? 'uploads'
+            : rel.startsWith('src/')
+              ? 'source'
+              : rel.startsWith('dist/')
+                ? 'web-build'
+                : 'config';
         files.push({
           relPath: rel,
           name: entry.name,
@@ -957,12 +970,15 @@ export function readProjectFileSafe(workspace, relPath) {
   const stat = fs.statSync(full);
   const ext = path.extname(full).toLowerCase();
   const binaryExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.gif', '.apk', '.zip', '.pdf', '.woff2', '.ttf']);
+  const imageExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.gif', '.svg']);
   return {
     fullPath: full,
     relPath: path.relative(ws, full).replace(/\\/g, '/'),
     name: path.basename(full),
     bytes: stat.size,
     isBinary: binaryExts.has(ext),
+    isImage: imageExts.has(ext),
+    ext,
     updatedAt: stat.mtime.toISOString(),
   };
 }
@@ -1095,4 +1111,71 @@ export function buildProjectZip(workspace, scope = 'full') {
 
   const bytes = fs.statSync(tempZip).size;
   return { zipPath: tempZip, filename: downloadName, bytes, fileCount: fileEntries.length };
+}
+
+
+// ---------------------------------------------------------------------------
+// File Uploads — Save Reference Docs, Data, Mockups & Assets to <workspace>/uploads/
+// ---------------------------------------------------------------------------
+const IMAGE_UPLOAD_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.ico']);
+const TEXT_UPLOAD_EXTS = new Set([
+  '.md', '.txt', '.json', '.csv', '.tsv', '.xml', '.yml', '.yaml', '.toml',
+  '.html', '.htm', '.css', '.scss', '.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx',
+  '.py', '.sh', '.bat', '.ps1', '.sql', '.env.example', '.log', '.svg',
+]);
+
+export function saveUploadedFiles(workspace, files = []) {
+  const ws = path.resolve(workspace || '');
+  if (!ws || !fs.existsSync(ws)) throw new Error(`Workspace not found: ${ws}`);
+  if (!Array.isArray(files) || files.length === 0) throw new Error('No files provided to upload.');
+
+  const uploadDir = path.join(ws, 'uploads');
+  fs.mkdirSync(uploadDir, { recursive: true });
+
+  const saved = [];
+  for (const item of files.slice(0, 20)) {
+    const rawName = String(item?.name || `upload-${Date.now()}`).trim();
+    const baseName = path.basename(rawName).replace(/[^a-zA-Z0-9._ -]/g, '_').replace(/^\.+/, '') || `file-${Date.now()}`;
+    const ext = path.extname(baseName).toLowerCase();
+    const dest = path.join(uploadDir, baseName);
+    if (!isInsideDir(uploadDir, dest)) throw new Error(`Invalid filename: ${rawName}`);
+
+    let buf;
+    if (typeof item.base64 === 'string' && item.base64.length > 0) {
+      const cleaned = item.base64.replace(/^data:[^;]+;base64,/, '');
+      buf = Buffer.from(cleaned, 'base64');
+    } else if (typeof item.text === 'string') {
+      buf = Buffer.from(item.text, 'utf8');
+    } else {
+      continue;
+    }
+
+    if (buf.length > 15 * 1024 * 1024) {
+      throw new Error(`File "${baseName}" exceeds the 15 MB per-file upload limit.`);
+    }
+
+    fs.writeFileSync(dest, buf);
+    const relPath = `uploads/${baseName}`;
+    const isImage = IMAGE_UPLOAD_EXTS.has(ext) || /^image\//i.test(String(item.mimeType || ''));
+    const isText = TEXT_UPLOAD_EXTS.has(ext) || /^text\/|application\/(json|xml|javascript)/i.test(String(item.mimeType || ''));
+
+    let textExcerpt = '';
+    if (isText && !buf.includes(0)) {
+      const str = buf.toString('utf8');
+      textExcerpt = str.length > 6000 ? `${str.slice(0, 6000)}\n...[truncated at 6KB; use fs_read("${relPath}") for full file]` : str;
+    }
+
+    recordAiDeliverable(ws, { relPath, action: 'upload', model: 'user' });
+    saved.push({
+      name: baseName,
+      relPath,
+      bytes: buf.length,
+      mimeType: item.mimeType || '',
+      isImage,
+      isText,
+      textExcerpt,
+    });
+  }
+
+  return { ok: true, workspace: ws, count: saved.length, files: saved };
 }
