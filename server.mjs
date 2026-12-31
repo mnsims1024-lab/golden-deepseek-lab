@@ -226,10 +226,10 @@ const HARNESS_PLUGINS = {
       const target = safeWorkspacePath(ctx.workspace, args?.relPath || '', ctx.allowOutsideWorkspace);
       if (!fs.existsSync(target)) return { error: `File not found: ${target}` };
       const raw = fs.readFileSync(target, 'utf8');
-      const truncated = raw.length > 100000;
+      const truncated = raw.length > 32000;
       return {
         path: target,
-        content: truncated ? raw.slice(0, 100000) + '\n...[truncated at 100KB]' : raw,
+        content: truncated ? raw.slice(0, 32000) + '\n...[truncated at 32KB]' : raw,
         bytes: Buffer.byteLength(raw, 'utf8'),
       };
     },
@@ -609,6 +609,22 @@ function runClaudeHeadlessOnce({ claudeBin, model, prompt, workspace, permission
   });
 }
 
+// Compact tool results for SSE/UI and JSONL logs so large fs_read payloads never freeze the browser
+function compactResultForUi(result) {
+  if (!result || typeof result !== 'object') return result;
+  const out = {};
+  for (const [k, v] of Object.entries(result)) {
+    if (typeof v === 'string' && v.length > 1400) {
+      out[k] = `${v.slice(0, 1400)}\n...[${v.length - 1400} more chars omitted in UI preview]`;
+    } else if (Array.isArray(v) && v.length > 40) {
+      out[k] = [...v.slice(0, 40), `...[${v.length - 40} more items]`];
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // HTTP Helpers
 // ---------------------------------------------------------------------------
@@ -944,14 +960,25 @@ async function handleHarnessRun(req, res) {
       if (allowTools) requestPayload.tools = activeToolSchemas;
       if (allowThinkParam) requestPayload.think = true;
 
+      const approxChars = messages.reduce((sum, m) => sum + String(m.content || '').length, 0);
       send('wire_request', {
         step,
         url: `${OLLAMA_BASE}/api/chat`,
         method: 'POST',
         payload: {
-          ...requestPayload,
+          model: requestPayload.model,
+          stream: true,
+          think: Boolean(requestPayload.think),
+          options: requestPayload.options,
           messagesCount: messages.length,
+          approxChars,
           toolsCount: requestPayload.tools?.length || 0,
+          toolNames: (requestPayload.tools || []).map((t) => t.function?.name).filter(Boolean),
+          recentMessages: messages.slice(-3).map((m) => ({
+            role: m.role,
+            name: m.name || undefined,
+            preview: String(m.content || '').slice(0, 240) + (String(m.content || '').length > 240 ? '…' : ''),
+          })),
         },
       });
 
@@ -1122,8 +1149,9 @@ async function handleHarnessRun(req, res) {
           }
         }
 
-        send('tool_result', { step, name: fnName, result });
-        appendEvent(sessionId, { type: 'tool_result', step, name: fnName, result });
+        const uiResult = compactResultForUi(result);
+        send('tool_result', { step, name: fnName, result: uiResult });
+        appendEvent(sessionId, { type: 'tool_result', step, name: fnName, result: uiResult });
 
         messages.push({ role: 'tool', name: fnName, content: JSON.stringify(result) });
       }

@@ -848,9 +848,18 @@ function setPipelineStage(activeStage, labelText) {
   if (labelText) $('liveMetricsSummary').textContent = labelText;
 }
 
+let traceRenderTimer = null;
 function pushTrace(type, summary, detail) {
   state.traceEvents.push({ ts: new Date().toISOString(), type, summary, detail });
-  renderTraceLog();
+  if (state.traceEvents.length > 200) {
+    state.traceEvents.splice(0, state.traceEvents.length - 200);
+  }
+  if (!traceRenderTimer) {
+    traceRenderTimer = setTimeout(() => {
+      traceRenderTimer = null;
+      renderTraceLog();
+    }, 180);
+  }
 }
 
 function renderTraceLog() {
@@ -884,7 +893,7 @@ function appendUserBubble(text) {
   el.className = 'msg msg-user';
   el.innerHTML = `<div class="msg-role">YOU</div><div>${escHtml(text).replace(/\n/g, '<br>')}</div>`;
   $('chatStream').appendChild(el);
-  scrollChat();
+  scrollChat(true);
 }
 
 function createAssistantBubble(model) {
@@ -900,7 +909,7 @@ function createAssistantBubble(model) {
     <div class="msg-footer hidden"></div>
   `;
   $('chatStream').appendChild(el);
-  scrollChat();
+  scrollChat(true);
   return el;
 }
 
@@ -922,17 +931,48 @@ function ensureThinkCard(assistantEl, live = true) {
   return card;
 }
 
+function summarizeToolArgs(args) {
+  if (!args || typeof args !== 'object') return '';
+  const hint = args.relPath || args.query || args.command || args.prompt || '';
+  return hint ? String(hint).slice(0, 64) : '';
+}
+
+function bumpPluginCallCount(name) {
+  state.pluginCallCounts[name] = (state.pluginCallCounts[name] || 0) + 1;
+  const cb = $('pluginList')?.querySelector(`input[data-plugin="${CSS.escape(name)}"]`);
+  const item = cb?.closest('.plugin-item');
+  if (!item) return;
+  const nameRow = item.querySelector('.plugin-name');
+  if (!nameRow) return;
+  const existing = nameRow.querySelector('.badge-cyan');
+  if (existing) {
+    existing.textContent = `${state.pluginCallCounts[name]}×`;
+  } else {
+    const muted = nameRow.querySelector('.muted');
+    if (muted) {
+      muted.className = 'badge badge-cyan';
+      muted.textContent = `${state.pluginCallCounts[name]}×`;
+    }
+  }
+}
+
+const AUTO_COLLAPSE_TOOLS = new Set(['fs_list', 'fs_read', 'fs_search', 'ollama_inspect']);
+
 function appendToolCard(assistantEl, name, args, result) {
-  const card = document.createElement('div');
+  const card = document.createElement('details');
   card.className = 'tool-card';
   card.dataset.tool = name;
+  card.open = !result || !AUTO_COLLAPSE_TOOLS.has(name) || Boolean(result?.error);
+  const argHint = summarizeToolArgs(args);
   card.innerHTML = `
-    <div class="tool-card-head">
-      <strong>⚙ PLUGIN CALL: ${escHtml(name)}</strong>
-      <span class="tool-state">${result ? 'completed' : 'executing…'}</span>
+    <summary class="tool-card-head">
+      <strong>⚙ ${escHtml(name)}${argHint ? ` <span class="muted mono" style="font-weight:400;">(${escHtml(argHint)})</span>` : ''}</strong>
+      <span class="tool-state">${result ? (result.error ? 'error' : 'completed') : 'executing…'}</span>
+    </summary>
+    <div class="tool-card-body">
+      <pre class="tool-pre">args: ${escHtml(JSON.stringify(args, null, 2).slice(0, 1200))}</pre>
+      ${result ? `<pre class="tool-pre">result: ${escHtml(JSON.stringify(result, null, 2).slice(0, 1600))}</pre>` : ''}
     </div>
-    <pre class="tool-pre">args: ${escHtml(JSON.stringify(args, null, 2))}</pre>
-    ${result ? `<pre class="tool-pre">result: ${escHtml(JSON.stringify(result, null, 2)).slice(0, 1800)}</pre>` : ''}
   `;
   assistantEl.querySelector('.msg-tools').appendChild(card);
   scrollChat();
@@ -943,11 +983,16 @@ function updateLastToolCard(assistantEl, name, result) {
   const cards = assistantEl.querySelectorAll(`.tool-card[data-tool="${CSS.escape(name)}"]`);
   const card = cards[cards.length - 1];
   if (!card) return;
-  card.querySelector('.tool-state').textContent = result?.error ? 'error' : 'completed';
+  const isErr = Boolean(result?.error);
+  card.querySelector('.tool-state').textContent = isErr ? 'error' : 'completed';
+  const body = card.querySelector('.tool-card-body') || card;
   const pre = document.createElement('pre');
   pre.className = 'tool-pre';
-  pre.textContent = 'result: ' + JSON.stringify(result, null, 2).slice(0, 2200);
-  card.appendChild(pre);
+  pre.textContent = 'result: ' + JSON.stringify(result, null, 2).slice(0, 1600);
+  body.appendChild(pre);
+  if (!isErr && AUTO_COLLAPSE_TOOLS.has(name)) {
+    card.open = false;
+  }
   scrollChat();
 }
 
@@ -962,9 +1007,18 @@ function renderTurnFooter(assistantEl, m) {
   `;
 }
 
-function scrollChat() {
-  const s = $('chatStream');
-  s.scrollTop = s.scrollHeight;
+let scrollRaf = 0;
+function scrollChat(force = false) {
+  if (scrollRaf && !force) return;
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0;
+    const s = $('chatStream');
+    if (!s) return;
+    const nearBottom = s.scrollHeight - s.scrollTop - s.clientHeight < 220;
+    if (force || nearBottom) {
+      s.scrollTop = s.scrollHeight;
+    }
+  });
 }
 
 async function runHarnessPrompt(promptText) {
@@ -981,6 +1035,33 @@ async function runHarnessPrompt(promptText) {
   let rawThinking = '';
   let rawContent = '';
   let lastContentStep = 1;
+  let dirtyThink = false;
+  let dirtyContent = false;
+  let paintTimer = null;
+
+  function flushStreamPaint() {
+    if (paintTimer) {
+      clearTimeout(paintTimer);
+      paintTimer = null;
+    }
+    if (dirtyThink) {
+      dirtyThink = false;
+      const card = ensureThinkCard(assistantEl, true);
+      const displayThink = rawThinking.length > 12000 ? `...[showing latest 12K of ${rawThinking.length} chars]\n\n${rawThinking.slice(-12000)}` : rawThinking;
+      card.querySelector('.think-body').textContent = displayThink;
+      card.querySelector('.think-count').textContent = `${rawThinking.length.toLocaleString()} chars`;
+    }
+    if (dirtyContent) {
+      dirtyContent = false;
+      contentEl.innerHTML = renderMarkdown(rawContent);
+    }
+    scrollChat();
+  }
+
+  function scheduleStreamPaint() {
+    if (paintTimer) return;
+    paintTimer = setTimeout(flushStreamPaint, 65);
+  }
 
   state.abortController = new AbortController();
   $('sendPromptBtn').disabled = true;
@@ -1020,10 +1101,12 @@ async function runHarnessPrompt(promptText) {
           setPipelineStage(d.stage, d.label);
         },
         wire_request(d) {
-          $('wireRequestPre').textContent = JSON.stringify(d, null, 2);
+          const pretty = JSON.stringify(d, null, 2);
+          $('wireRequestPre').textContent = pretty.length > 8000 ? `${pretty.slice(0, 8000)}\n...[truncated]` : pretty;
           pushTrace('wire_request', `POST ${d.url} (${d.payload.messagesCount} msgs, ${d.payload.toolsCount} tools)`);
         },
         harness_notice(d) {
+          flushStreamPaint();
           const bar = document.createElement('div');
           bar.className = 'notice-bar';
           bar.textContent = d.message;
@@ -1033,29 +1116,30 @@ async function runHarnessPrompt(promptText) {
         thinking_delta(d) {
           if (rawThinking && d.step && d.step !== lastContentStep) rawThinking += `\n\n--- Step ${d.step} ---\n`;
           rawThinking += d.delta;
-          const card = ensureThinkCard(assistantEl, true);
-          card.querySelector('.think-body').textContent = rawThinking;
-          card.querySelector('.think-count').textContent = `${rawThinking.length} chars`;
-          scrollChat();
+          dirtyThink = true;
+          scheduleStreamPaint();
         },
         content_delta(d) {
           if (rawContent && d.step && d.step !== lastContentStep) rawContent += '\n\n';
           if (d.step) lastContentStep = d.step;
           rawContent += d.delta;
-          contentEl.innerHTML = renderMarkdown(rawContent);
-          scrollChat();
+          dirtyContent = true;
+          scheduleStreamPaint();
         },
         tool_call(d) {
-          state.pluginCallCounts[d.name] = (state.pluginCallCounts[d.name] || 0) + 1;
-          renderPlugins();
+          flushStreamPaint();
+          const tc = assistantEl.querySelector('.think-card');
+          if (tc && rawThinking.length > 1500) tc.open = false;
+          bumpPluginCallCount(d.name);
           appendToolCard(assistantEl, d.name, d.args, null);
-          pushTrace('tool_call', `${d.name}(${JSON.stringify(d.args)})`);
+          pushTrace('tool_call', `${d.name}(${summarizeToolArgs(d.args)})`);
         },
         tool_result(d) {
           updateLastToolCard(assistantEl, d.name, d.result);
-          pushTrace('tool_result', `${d.name} → ${JSON.stringify(d.result).slice(0, 90)}`);
+          pushTrace('tool_result', `${d.name} → ${d.result?.error ? 'error' : 'ok'}`);
         },
         permission_blocked(d) {
+          flushStreamPaint();
           const banner = document.createElement('div');
           banner.className = 'perm-blocked-banner';
           banner.innerHTML = `
@@ -1075,6 +1159,7 @@ async function runHarnessPrompt(promptText) {
           scrollChat();
         },
         turn_metrics(m) {
+          flushStreamPaint();
           $('mTokSec').textContent = `${m.tokPerSec} t/s`;
           $('mTokens').textContent = `${m.promptTokens} / ${m.evalTokens}`;
           $('mLatency').textContent = `${(m.totalMs / 1000).toFixed(1)}s`;
@@ -1084,6 +1169,7 @@ async function runHarnessPrompt(promptText) {
           pushTrace('turn_metrics', `${m.evalTokens} tokens @ ${m.tokPerSec} tok/s`);
         },
         error(d) {
+          flushStreamPaint();
           const bar = document.createElement('div');
           bar.className = 'notice-bar';
           bar.style.borderColor = 'var(--rose)';
@@ -1093,6 +1179,7 @@ async function runHarnessPrompt(promptText) {
           pushTrace('error', d.message);
         },
         done() {
+          flushStreamPaint();
           setPipelineStage('done', 'Complete · Check Live Preview in App Studio');
           state.messages.push({ role: 'user', content: promptText });
           if (rawContent) state.messages.push({ role: 'assistant', content: rawContent });
@@ -1102,6 +1189,7 @@ async function runHarnessPrompt(promptText) {
       state.abortController.signal
     );
   } catch (err) {
+    flushStreamPaint();
     if (err.name !== 'AbortError') {
       const msg = /failed to fetch/i.test(err.message)
         ? 'Cannot reach Golden DeepSeek Lab server (127.0.0.1:3086). Launch Start Golden DeepSeek Lab.bat and refresh.'
@@ -1117,6 +1205,7 @@ async function runHarnessPrompt(promptText) {
       toast('Generation stopped');
     }
   } finally {
+    if (paintTimer) clearTimeout(paintTimer);
     state.abortController = null;
     $('sendPromptBtn').disabled = false;
     $('stopRunBtn').classList.add('hidden');
@@ -1317,8 +1406,30 @@ async function runClaudeLive(prompt) {
   let liveStreamDiv = null;
   let liveStreamText = '';
   let liveThinkText = '';
+  let claudePaintTimer = null;
+
+  function flushClaudePaint() {
+    if (claudePaintTimer) {
+      clearTimeout(claudePaintTimer);
+      claudePaintTimer = null;
+    }
+    if (!liveStreamDiv) return;
+    if (liveThinkText) {
+      liveStreamDiv.querySelector('.live-think').textContent = `[thinking] ${liveThinkText.slice(-900)}`;
+    }
+    if (liveStreamText) {
+      liveStreamDiv.querySelector('.live-text').innerHTML = renderMarkdown(liveStreamText);
+    }
+    out.scrollTop = out.scrollHeight;
+  }
+
+  function scheduleClaudePaint() {
+    if (claudePaintTimer) return;
+    claudePaintTimer = setTimeout(flushClaudePaint, 65);
+  }
 
   function addEvent(type, body, cls = '') {
+    flushClaudePaint();
     liveStreamDiv = null;
     liveStreamText = '';
     liveThinkText = '';
@@ -1365,15 +1476,13 @@ async function runClaudeLive(prompt) {
           if (ev.type === 'stream_event') {
             const delta = ev.event?.delta;
             if (delta?.type === 'thinking_delta' && delta.thinking) {
-              const card = ensureLiveStreamCard();
+              ensureLiveStreamCard();
               liveThinkText += delta.thinking;
-              card.querySelector('.live-think').textContent = `[thinking] ${liveThinkText.slice(-900)}`;
-              out.scrollTop = out.scrollHeight;
+              scheduleClaudePaint();
             } else if (delta?.type === 'text_delta' && delta.text) {
-              const card = ensureLiveStreamCard();
+              ensureLiveStreamCard();
               liveStreamText += delta.text;
-              card.querySelector('.live-text').innerHTML = renderMarkdown(liveStreamText);
-              out.scrollTop = out.scrollHeight;
+              scheduleClaudePaint();
             }
           } else if (ev.type === 'system' && ev.subtype === 'init') {
             addEvent(

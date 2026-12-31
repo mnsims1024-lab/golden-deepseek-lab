@@ -266,8 +266,7 @@ html, body {
 
 /* Panels */
 .panel {
-  background: rgba(9, 16, 33, 0.84);
-  backdrop-filter: blur(12px);
+  background: rgba(9, 16, 33, 0.95);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   display: flex;
@@ -2010,4 +2009,29 @@ textarea { font-family: var(--font-sans); resize: vertical; }
 @media (max-width: 920px) {
   .studio-grid { grid-template-columns: 1fr; }
   .studio-bottom { height: 220px; }
+}
+
+/* Collapsible tool cards & smooth streaming paint containment */
+.chat-stream {
+  contain: layout style;
+}
+.code-pane {
+  contain: layout style;
+}
+details.tool-card > summary.tool-card-head {
+  cursor: pointer;
+  list-style: none;
+  margin-bottom: 0;
+  user-select: none;
+}
+details.tool-card > summary.tool-card-head::-webkit-details-marker {
+  display: none;
+}
+details.tool-card[open] > summary.tool-card-head {
+  margin-bottom: 6px;
+}
+.msg-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
