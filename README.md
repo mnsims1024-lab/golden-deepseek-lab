@@ -11,8 +11,8 @@ A standalone, local-first AI App Builder Studio combining the best of **DeepSeek
 - **1-Click Web & Android Export:** Streamed `Install Deps`, `Build Web`, and `Sync Android APK` (`npx cap add/sync android`).
 
 ### 2. Upgraded DeepSeek Agent Lab
-- **9 Modular Harness Plugins:** `fs_list`, `fs_read`, `fs_search`, `fs_edit` (surgical patching without overwriting entire files), `fs_write`, `qa_verify`, `shell_exec`, `ollama_inspect`, and `claude_delegate`.
-- **Automatic Studio Rulebook Injection:** Reads `<workspace>/AGENTS.md` (or `CLAUDE.md` / `.clinerules`) at Turn 0, layered cleanly after your Permissions Drawer rules and alongside the built-in `golden-studio-craft` skill.
+- **10 Modular Harness Plugins:** `fs_list`, `fs_read`, `fs_search`, `skill_read_ref` (on-demand reference doc reader for installed skills), `fs_edit` (surgical patching without overwriting entire files), `fs_write`, `qa_verify`, `shell_exec`, `ollama_inspect`, and `claude_delegate`.
+- **Automatic Studio Rulebook & Built-in Skills:** Reads `<workspace>/AGENTS.md` (or `CLAUDE.md` / `.clinerules`) at Turn 0, layered cleanly after your Permissions Drawer rules and alongside two pre-installed skills: `golden-studio-craft` (flagship UI/UX & accessibility standards) and `cline-sdk` (Cline SDK v0.2.0 skill + 16 bundled reference docs covering `Agent`, `ClineCore`, tools, plugins, events, providers, multi-agent teams, scheduling, and production).
 - **Built for Long Multi-Step Runs:** Batched streaming paints, collapsible tool-call cards (auto-collapsing completed read-only tools), compact X-Ray wire/tool previews so 30+ tool-call sessions stay responsive, and configurable context windows up to `256K` (`64K` default for Ollama Cloud models).
 - **Live X-Ray & Append-Only JSONL Trajectories:** Inspect `<think>` reasoning streams, compact Ollama HTTP wire summaries, tok/s telemetry, and fork/replay sessions.
 
