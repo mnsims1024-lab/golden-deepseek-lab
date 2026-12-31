@@ -2445,7 +2445,7 @@ async function handlePlanAiDraft() {
   btn.disabled = true;
   btn.textContent = '✨ Drafting Blueprint…';
   try {
-    const res = await fetch('/api/studio/plan/draft', {
+    const rawRes = await fetch('/api/studio/plan/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2460,8 +2460,14 @@ async function handlePlanAiDraft() {
           $('planPlatAndroid').checked ? 'Android APK (Capacitor)' : null,
         ].filter(Boolean),
       }),
-    }).then((r) => r.json());
-    if (res.error) throw new Error(res.error);
+    });
+    let res;
+    try {
+      res = await rawRes.json();
+    } catch {
+      throw new Error('Old server is still running on port 3086 — double-click Golden DeepSeek Lab on your Desktop to restart cleanly.');
+    }
+    if (!rawRes.ok || res.error) throw new Error(res.error || `HTTP ${rawRes.status}`);
     $('planBlueprintEditor').value = res.planMarkdown || '';
     toast(`AI Blueprint drafted using ${model} — review & edit before committing!`);
   } catch (err) {
@@ -2653,13 +2659,20 @@ async function saveDeliverableToArtifactRoom({ workspace, title, filename, categ
     toast('Select or create a project workspace first.');
     return null;
   }
-  const res = await fetch('/api/studio/artifacts/save', {
+  const rawRes = await fetch('/api/studio/artifacts/save', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ workspace: ws, title, filename, category, content }),
-  }).then((r) => r.json());
-  if (res.error) {
-    toast(`Save artifact failed: ${res.error}`);
+  });
+  let res;
+  try {
+    res = await rawRes.json();
+  } catch {
+    toast('Old server is still running on port 3086 — close the terminal window and double-click Golden DeepSeek Lab on your Desktop to restart.');
+    return null;
+  }
+  if (!rawRes.ok || res.error) {
+    toast(`Save artifact failed: ${res.error || rawRes.status}`);
     return null;
   }
   toast(`Saved "${res.artifact.title}" to Artifact Room!`);

@@ -2237,6 +2237,10 @@ const server = http.createServer(async (req, res) => {
       return await handleDeleteSkill(res, id);
     }
 
+    if (pathname.startsWith('/api/')) {
+      return sendJson(res, 404, { error: `API route not found: ${pathname}. Restart Golden DeepSeek Lab if you just updated.` });
+    }
+
     serveStatic(req, res, pathname);
   } catch (err) {
     sendJson(res, 500, { error: err.message });
