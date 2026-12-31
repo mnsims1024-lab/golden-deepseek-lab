@@ -19,6 +19,12 @@ import {
   streamStudioAction,
   applyFileEdits,
   searchWorkspaceFiles,
+  saveProjectArtifact,
+  recordAiDeliverable,
+  deleteProjectArtifact,
+  listProjectArtifacts,
+  readProjectFileSafe,
+  buildProjectZip,
 } from './studio-engine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1213,6 +1219,10 @@ async function handleHarnessRun(req, res) {
           }
         }
 
+        if ((fnName === 'fs_write' || fnName === 'fs_edit') && result?.ok && args?.relPath) {
+          recordAiDeliverable(workspace, { relPath: args.relPath, action: fnName, model });
+        }
+
         const uiResult = compactResultForUi(result);
         send('tool_result', { step, name: fnName, result: uiResult });
         appendEvent(sessionId, { type: 'tool_result', step, name: fnName, result: uiResult });
@@ -1297,6 +1307,170 @@ async function handleStudioAction(req, res) {
   } finally {
     clearInterval(keepAlive);
     if (!res.writableEnded) res.end();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Planning Room & Artifact Room Handlers
+// ---------------------------------------------------------------------------
+async function handleStudioPlanDraft(req, res) {
+  try {
+    const body = await readBody(req);
+    const model = String(body.model || '').trim();
+    const idea = String(body.idea || '').trim();
+    const appName = String(body.appName || 'Untitled App').trim();
+    const screens = Array.isArray(body.screens) ? body.screens : [];
+    const features = Array.isArray(body.features) ? body.features : [];
+    const platforms = Array.isArray(body.platforms) ? body.platforms : ['Web / Desktop', 'Android APK'];
+    const theme = String(body.theme || 'precision');
+
+    if (!model) return sendJson(res, 400, { error: 'Select an Ollama or Ollama Cloud model first.' });
+    if (!idea) return sendJson(res, 400, { error: 'Describe what you want to build first.' });
+
+    const sys =
+      'You are the Golden DeepSeek Lab Planning Architect. Help the user finalize a complete, practical, crystal-clear Screen-by-Screen App Blueprint BEFORE any code is written. Keep it well-structured in Markdown with: 1) Product Summary & Target Users, 2) Screen-by-Screen UI Spec (each screen, primary actions, mobile bottom-nav vs desktop layout), 3) Data Model & Local/Offline Storage, 4) Required States (Loading, Empty, Error), 5) Recommended Tools/Skills/Permissions Prep, and 6) Anything Missing or Worth Deciding Before Building.';
+
+    const userMsg = `App Name: ${appName}
+Design Theme: ${theme}
+Targets: ${platforms.join(', ')}
+Initial Screens Listed: ${screens.length ? screens.join(', ') : '(none yet — suggest the essential screens)'}
+Initial Features Listed: ${features.length ? features.join(', ') : '(none yet — suggest core features)'}
+
+User Description:
+${idea}
+
+Draft a thorough, builder-ready Golden Studio Blueprint in clean Markdown so the builder agent can execute smoothly from start to finish.`;
+
+    const upstream = await fetch(`${OLLAMA_BASE}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        messages: [
+          { role: 'system', content: sys },
+          { role: 'user', content: userMsg },
+        ],
+        options: { temperature: 0.45, num_ctx: 32768 },
+      }),
+    });
+
+    if (!upstream.ok) {
+      const txt = await upstream.text();
+      return sendJson(res, 502, { error: `Ollama HTTP ${upstream.status}: ${txt.slice(0, 300)}` });
+    }
+    const data = await upstream.json();
+    const raw = String(data.message?.content || '');
+    const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    sendJson(res, 200, { ok: true, model, planMarkdown: cleaned || raw });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
+async function handleStudioArtifactsList(res, urlObj) {
+  const ws = urlObj.searchParams.get('workspace') || DEFAULT_WORKSPACE;
+  sendJson(res, 200, listProjectArtifacts(ws));
+}
+
+async function handleStudioArtifactSave(req, res) {
+  try {
+    const body = await readBody(req);
+    const ws = body.workspace || DEFAULT_WORKSPACE;
+    const saved = saveProjectArtifact(ws, {
+      title: body.title,
+      filename: body.filename,
+      category: body.category || 'deliverable',
+      content: body.content,
+      metadata: body.metadata || {},
+    });
+    sendJson(res, 200, saved);
+  } catch (err) {
+    sendJson(res, 400, { error: err.message });
+  }
+}
+
+async function handleStudioArtifactDelete(req, res) {
+  try {
+    const body = await readBody(req);
+    const ws = body.workspace || DEFAULT_WORKSPACE;
+    const out = deleteProjectArtifact(ws, body.filename);
+    sendJson(res, 200, out);
+  } catch (err) {
+    sendJson(res, 400, { error: err.message });
+  }
+}
+
+async function handleStudioArtifactFile(res, urlObj) {
+  try {
+    const ws = urlObj.searchParams.get('workspace') || DEFAULT_WORKSPACE;
+    const relPath = urlObj.searchParams.get('relPath') || '';
+    const download = urlObj.searchParams.get('download') === '1';
+    const info = readProjectFileSafe(ws, relPath);
+
+    if (download) {
+      const safeName = info.name.replace(/["\\\r\n]/g, '_');
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${safeName}"`,
+        'Content-Length': String(info.bytes),
+        'Cache-Control': 'no-store',
+      });
+      return fs.createReadStream(info.fullPath).pipe(res);
+    }
+
+    if (info.isBinary) {
+      return sendJson(res, 200, {
+        ok: true,
+        ...info,
+        content: `[Binary file: ${info.name} (${(info.bytes / 1024).toFixed(1)} KB) — use the Download button to save it to your computer.]`,
+      });
+    }
+
+    const raw = fs.readFileSync(info.fullPath, 'utf8');
+    const truncated = raw.length > 200_000;
+    sendJson(res, 200, {
+      ok: true,
+      ...info,
+      truncated,
+      content: truncated ? raw.slice(0, 200_000) + '\n...[truncated in preview; download file for full contents]' : raw,
+    });
+  } catch (err) {
+    sendJson(res, 400, { error: err.message });
+  }
+}
+
+async function handleStudioDownloadZip(res, urlObj) {
+  let tempZip = null;
+  try {
+    const ws = urlObj.searchParams.get('workspace') || DEFAULT_WORKSPACE;
+    const scope = urlObj.searchParams.get('scope') || 'full';
+    const { zipPath, filename, bytes } = buildProjectZip(ws, scope);
+    tempZip = zipPath;
+    const safeName = filename.replace(/["\\\r\n]/g, '_');
+    res.writeHead(200, {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${safeName}"`,
+      'Content-Length': String(bytes),
+      'Cache-Control': 'no-store',
+    });
+    const stream = fs.createReadStream(zipPath);
+    const cleanup = () => {
+      if (tempZip) {
+        const p = tempZip;
+        tempZip = null;
+        try { fs.unlinkSync(p); } catch {}
+      }
+    };
+    stream.on('close', cleanup);
+    stream.on('error', cleanup);
+    res.on('close', cleanup);
+    stream.pipe(res);
+  } catch (err) {
+    if (tempZip) {
+      try { fs.unlinkSync(tempZip); } catch {}
+    }
+    sendJson(res, 400, { error: err.message });
   }
 }
 
@@ -2038,6 +2212,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/studio/preview/stop') return await handleStudioPreviewStop(res);
     if (req.method === 'POST' && pathname === '/api/studio/qa') return await handleStudioQa(req, res);
     if (req.method === 'POST' && pathname === '/api/studio/action') return await handleStudioAction(req, res);
+
+    // Planning Room & Artifact Room routes
+    if (req.method === 'POST' && pathname === '/api/studio/plan/draft') return await handleStudioPlanDraft(req, res);
+    if (req.method === 'GET' && pathname === '/api/studio/artifacts') return await handleStudioArtifactsList(res, urlObj);
+    if (req.method === 'POST' && pathname === '/api/studio/artifacts/save') return await handleStudioArtifactSave(req, res);
+    if (req.method === 'POST' && pathname === '/api/studio/artifacts/delete') return await handleStudioArtifactDelete(req, res);
+    if (req.method === 'GET' && pathname === '/api/studio/artifacts/file') return await handleStudioArtifactFile(res, urlObj);
+    if (req.method === 'GET' && pathname === '/api/studio/artifacts/download-zip') return await handleStudioDownloadZip(res, urlObj);
 
     // Claude Code × Ollama Bridge routes
     if (req.method === 'POST' && pathname === '/api/claude/test-anthropic') return await handleClaudeTestAnthropic(req, res);

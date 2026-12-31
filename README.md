@@ -8,17 +8,27 @@ Golden DeepSeek Lab combines a **Golden Master App Studio** (locked accessible d
 
 ## Visual Tour
 
-### 1. App Studio — 1-Click Golden Template, Live Phone + Desktop Split Preview & QA Gate
-Create a new app in one click, inspect it live in side-by-side **Android Phone (`360px` / `390px` / `412px`)** and **Desktop Widescreen** frames, run the automated **QA Gate** (TypeScript + production build + accessibility/spacing checks), and export to Web or Android APK.
+### 1. Planning Room — Plan Everything & Prep Tools Before Committing to a Build
+Describe what you want, check off every screen and feature, choose whether to create a new Golden App or build inside an existing folder, prep your tools, skills, and permissions, let AI expand your blueprint, and commit straight into a smooth build.
+
+![Golden DeepSeek Lab Planning Room](docs/screenshots/planning-room.png)
+
+### 2. App Studio — 1-Click Golden Template, Live Phone + Desktop Split Preview & QA Gate
+Create or open a project, inspect it live in side-by-side **Android Phone (`360px` / `390px` / `412px`)** and **Desktop Widescreen** frames, run the automated **QA Gate** (TypeScript + production build + accessibility/spacing checks), and export to Web or Android APK.
 
 ![Golden DeepSeek Lab App Studio with Live Phone and Desktop Split Preview](docs/screenshots/app-studio.png)
 
-### 2. Agent Lab — 10 Modular Harness Plugins, Live X-Ray & Built-In Studio Skills
-Watch `<think>` reasoning streams, surgical code edits (`fs_edit` / `fs_search`), automatic `AGENTS.md` rulebook loading, collapsible tool cards, and built-in skills (`golden-studio-craft` + `cline-sdk` v0.2.0 with 16 on-demand reference docs).
+### 3. Artifact Room — Saved Plans, QA Reports, Created Files & 1-Click App Download
+Every saved blueprint (`PLAN.md`), automated `QA-REPORT.md`, saved AI deliverable, web build (`dist/`), Android `.apk`, and created project file is gathered in one room—preview any file or download your **Complete App + All Files (`.zip`)** straight to your computer.
+
+![Golden DeepSeek Lab Artifact Room with Zip and File Downloads](docs/screenshots/artifact-room.png)
+
+### 4. Agent Lab — 10 Modular Harness Plugins, Live X-Ray & Built-In Studio Skills
+Watch `<think>` reasoning streams, surgical code edits (`fs_edit` / `fs_search`), automatic `AGENTS.md` rulebook loading, collapsible tool cards, 1-click **Save to Artifact Room**, and built-in skills (`golden-studio-craft` + `cline-sdk` v0.2.0 with 16 on-demand reference docs).
 
 ![Golden DeepSeek Lab Agent Lab with Harness Plugins and Live X-Ray](docs/screenshots/agent-lab.png)
 
-### 3. Brain Puller — Free Local Models & Ollama Cloud 120B Brains
+### 5. Brain Puller — Free Local Models & Ollama Cloud 120B Brains
 Manage installed models, inspect Modelfiles, and pull open-weight local models (`deepseek-r1`, `qwen3-coder`, `deepseek-coder-v2`) or Ollama Cloud models (`gpt-oss:120b-cloud`, `deepseek-v4.1-flash:cloud`) right through your local Ollama server.
 
 ![Golden DeepSeek Lab Brain Puller](docs/screenshots/brain-puller.png)
@@ -72,11 +82,11 @@ ollama pull gpt-oss:120b-cloud
 ollama pull deepseek-v4.1-flash:cloud
 ```
 
-### 3. Build Your First App (4-Step Studio Workflow)
-1. **Create from Golden Template:** In the **App Studio** tab, enter an App Name, pick a Design Theme (`Dark Precision`, `Editorial Craft`, or `Studio Minimal`), and click **Create from Golden Template**.
-2. **Install & Preview Live:** Click **Install Deps**, then click **Start Preview** to see your app live side-by-side in both an **Android Phone** frame and a **Desktop Widescreen** frame.
-3. **Spec & Build with AI:** Type your idea into **Spec-First Builder** and send it to **Agent Lab** (or **Claude Bridge**). The agent automatically loads your project's `AGENTS.md` rulebook and active studio skills, edits cleanly with `fs_edit`, and self-checks with `qa_verify`.
-4. **Verify & Ship:** Click **Run QA Gate** to confirm a clean score (TypeScript + Vite build + accessibility/spacing checks), then click **Build Web** or **Sync Android APK**.
+### 3. Build Your First App (Flowing Start-to-Finish Workflow)
+1. **Plan & Prep in the Planning Room:** Describe what you want, verify your screens & features checklists, pick where to build (New Golden App or Existing Folder), lock in your tools, skills, and permissions, and click **Commit & Start Building →**.
+2. **Build in Agent Lab or Claude Bridge:** Your finalized `PLAN.md` is saved to the Artifact Room and handed straight to your chosen builder with `AGENTS.md` and active skills loaded automatically.
+3. **Preview & Verify in App Studio:** Click **Install Deps** and **Start Preview** to inspect Android Phone & Desktop side-by-side, then click **Run QA Gate** (auto-saves `QA-REPORT.md` to the Artifact Room).
+4. **Download & Ship from the Artifact Room:** Inspect every created file, plan, QA report, web build (`dist/`), or Android `.apk`—and click **Download Complete App + All Files (`.zip`)** to save everything cleanly to your computer.
 
 ---
 
@@ -102,6 +112,7 @@ ollama pull deepseek-v4.1-flash:cloud
 
 ### Built-In Safety Guards
 - **Permissions & Rules Drawer:** Toggle every capability ON/OFF, pick presets (`Safe Read-Only`, `Studio Builder`, `Full Autonomy`), set step/timeout limits, and inject your own plain-English rules first.
+- **Secret-Safe `.gitignore`:** Both Golden DeepSeek Lab and the Golden Master App Template automatically ignore `.env` and `.env.*` files (plus `sessions/*.jsonl` and `projects/*`) so tokens and secrets are never accidentally committed.
 - **Own-Page Guard:** Refuses cross-site browser requests, unknown `Host` headers (DNS rebinding), and non-JSON POSTs to `/api/` with HTTP `403`.
 - **Shell Path Guard:** When *Allow Paths Outside Workspace* is OFF, blocks shell commands referencing outside folders (`C:\...`, `..`, `~`, `$env:USERPROFILE`, etc.).
 - **SHA-256 Skill Preview:** Shows the full text of any remote GitHub `SKILL.md` before installing and verifies the file did not change before saving.

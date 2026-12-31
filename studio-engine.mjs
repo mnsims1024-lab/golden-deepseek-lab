@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
 import net from 'node:net';
+import zlib from 'node:zlib';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -521,7 +524,7 @@ export async function runStudioQa(workspace, { runBuild = true } = {}) {
   const score = Math.round((passed / total) * 100);
   const hasErrors = checks.some((c) => !c.passed && c.severity === 'error');
 
-  return {
+  const report = {
     ok: !hasErrors,
     score,
     passed,
@@ -531,6 +534,32 @@ export async function runStudioQa(workspace, { runBuild = true } = {}) {
     typecheckOutput: typecheckOutput.slice(0, 3000),
     buildOutput: buildOutput.slice(0, 3000),
   };
+
+  // Auto-save QA report into the project's Artifact Room when workspace is a project folder
+  if (info.hasPackageJson) {
+    try {
+      const mdLines = [
+        `# QA Gate Report — ${info.name}`,
+        ``,
+        `- **Timestamp:** ${new Date().toISOString()}`,
+        `- **Score:** ${score}/100 (${passed}/${checks.length} checks passed)`,
+        `- **Status:** ${report.ok ? 'PASS' : 'NEEDS FIXES'}`,
+        ``,
+        `## Checks`,
+        ...checks.map((c) => `- [${c.passed ? 'x' : ' '}] **${c.title}** (${c.passed ? 'PASS' : c.severity.toUpperCase()}) — ${c.detail}`),
+      ];
+      saveProjectArtifact(ws, {
+        title: `QA Gate Report (${score}/100)`,
+        filename: 'QA-REPORT.md',
+        category: 'qa-report',
+        content: mdLines.join('\n') + '\n',
+      });
+    } catch {
+      // non-fatal
+    }
+  }
+
+  return report;
 }
 
 export function streamStudioAction({ action, workspace, send }) {
@@ -676,4 +705,394 @@ export function searchWorkspaceFiles(rootDir, { query, maxResults = 40 }) {
 
   walk(rootDir);
   return { query: q, count: matches.length, truncated: matches.length >= limit, matches };
+}
+
+
+// ---------------------------------------------------------------------------
+// Artifact Room — Plans, QA Reports, AI Deliverables, File Browser & Zip Export
+// ---------------------------------------------------------------------------
+function isInsideDir(root, target) {
+  const r = path.resolve(root).toLowerCase();
+  const t = path.resolve(target).toLowerCase();
+  if (t === r) return true;
+  const withSep = r.endsWith(path.sep) ? r : r + path.sep;
+  return t.startsWith(withSep);
+}
+
+function artifactsDirFor(workspace) {
+  return path.join(path.resolve(workspace), 'artifacts');
+}
+
+function readManifest(artDir) {
+  const manifestPath = path.join(artDir, 'manifest.json');
+  if (!fs.existsSync(manifestPath)) return { items: [], deliverables: [] };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    return {
+      items: Array.isArray(parsed.items) ? parsed.items : [],
+      deliverables: Array.isArray(parsed.deliverables) ? parsed.deliverables : [],
+    };
+  } catch {
+    return { items: [], deliverables: [] };
+  }
+}
+
+function writeManifest(artDir, manifest) {
+  fs.mkdirSync(artDir, { recursive: true });
+  fs.writeFileSync(path.join(artDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
+}
+
+export function saveProjectArtifact(workspace, { title, filename, category = 'deliverable', content, metadata = {} }) {
+  const ws = path.resolve(workspace || '');
+  if (!ws || !fs.existsSync(ws)) throw new Error(`Workspace not found: ${ws}`);
+  const artDir = artifactsDirFor(ws);
+  fs.mkdirSync(artDir, { recursive: true });
+
+  const cleanTitle = String(title || 'Untitled Artifact').trim();
+  const safeBase =
+    String(filename || `${slugify(cleanTitle)}-${Date.now().toString(36)}.md`)
+      .replace(/[^a-zA-Z0-9._-]/g, '-')
+      .replace(/^\.+/, '') || `artifact-${Date.now().toString(36)}.md`;
+
+  const fullPath = path.join(artDir, safeBase);
+  if (!isInsideDir(artDir, fullPath)) throw new Error('Invalid artifact filename.');
+  const text = String(content ?? '');
+  fs.writeFileSync(fullPath, text, 'utf8');
+
+  const manifest = readManifest(artDir);
+  const now = new Date().toISOString();
+  const relPath = `artifacts/${safeBase}`;
+  const entry = {
+    id: crypto.createHash('sha1').update(relPath).digest('hex').slice(0, 10),
+    title: cleanTitle,
+    filename: safeBase,
+    relPath,
+    category,
+    bytes: Buffer.byteLength(text, 'utf8'),
+    updatedAt: now,
+    metadata,
+  };
+
+  const idx = manifest.items.findIndex((i) => i.filename === safeBase);
+  if (idx >= 0) manifest.items[idx] = entry;
+  else manifest.items.unshift(entry);
+  manifest.items = manifest.items.slice(0, 100);
+  writeManifest(artDir, manifest);
+
+  return { ok: true, artifact: entry };
+}
+
+export function recordAiDeliverable(workspace, { relPath, action = 'write', model = '' }) {
+  try {
+    const ws = path.resolve(workspace || '');
+    if (!ws || !fs.existsSync(ws)) return;
+    const cleanRel = String(relPath || '').replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!cleanRel || cleanRel.startsWith('artifacts/manifest.json')) return;
+    const artDir = artifactsDirFor(ws);
+    const manifest = readManifest(artDir);
+    const now = new Date().toISOString();
+    const existingIdx = manifest.deliverables.findIndex((d) => d.relPath === cleanRel);
+    const item = { relPath: cleanRel, action, model, updatedAt: now };
+    if (existingIdx >= 0) manifest.deliverables[existingIdx] = item;
+    else manifest.deliverables.unshift(item);
+    manifest.deliverables = manifest.deliverables.slice(0, 120);
+    writeManifest(artDir, manifest);
+  } catch {
+    // non-fatal
+  }
+}
+
+export function deleteProjectArtifact(workspace, filename) {
+  const ws = path.resolve(workspace || '');
+  const artDir = artifactsDirFor(ws);
+  const safeBase = String(filename || '').replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!safeBase || safeBase === 'manifest.json') throw new Error('Invalid artifact filename.');
+  const full = path.join(artDir, safeBase);
+  if (!isInsideDir(artDir, full)) throw new Error('Path outside artifacts directory.');
+  if (fs.existsSync(full)) fs.unlinkSync(full);
+  const manifest = readManifest(artDir);
+  manifest.items = manifest.items.filter((i) => i.filename !== safeBase);
+  writeManifest(artDir, manifest);
+  return { ok: true, filename: safeBase };
+}
+
+export function listProjectArtifacts(workspace) {
+  const ws = path.resolve(workspace || '');
+  const info = inspectWorkspaceInfo(ws);
+  if (!info.exists) {
+    return {
+      exists: false,
+      workspace: ws,
+      artifacts: [],
+      deliverables: [],
+      files: [],
+      builds: { hasDist: false, distFiles: 0, apks: [] },
+    };
+  }
+
+  const artDir = artifactsDirFor(ws);
+  const manifest = readManifest(artDir);
+  const manifestMap = new Map(manifest.items.map((i) => [i.filename, i]));
+
+  // Discover all files inside artifacts/ (including any added manually)
+  const artifacts = [];
+  if (fs.existsSync(artDir)) {
+    for (const entry of fs.readdirSync(artDir, { withFileTypes: true })) {
+      if (!entry.isFile() || entry.name === 'manifest.json') continue;
+      const full = path.join(artDir, entry.name);
+      const stat = fs.statSync(full);
+      const meta = manifestMap.get(entry.name);
+      artifacts.push({
+        id: meta?.id || entry.name,
+        title: meta?.title || entry.name.replace(/\.[^.]+$/, ''),
+        filename: entry.name,
+        relPath: `artifacts/${entry.name}`,
+        category: meta?.category || (/plan/i.test(entry.name) ? 'plan' : /qa/i.test(entry.name) ? 'qa-report' : 'deliverable'),
+        bytes: stat.size,
+        updatedAt: stat.mtime.toISOString(),
+        metadata: meta?.metadata || {},
+      });
+    }
+  }
+  artifacts.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+
+  // Walk project files (skipping node_modules, .git, android build intermediates)
+  const skipDirs = new Set(['node_modules', '.git', '.gradle', '.idea', 'build']);
+  const files = [];
+  let distFiles = 0;
+  const apks = [];
+
+  function walk(dir, depth = 0) {
+    if (depth > 8 || files.length > 600) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      const rel = path.relative(ws, full).replace(/\\/g, '/');
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === '.git') continue;
+        // Scan android/app/build/outputs/apk specifically for APKs
+        if (rel === 'android/app/build') {
+          const apkRoot = path.join(full, 'outputs', 'apk');
+          if (fs.existsSync(apkRoot)) walkApks(apkRoot);
+          continue;
+        }
+        if (skipDirs.has(entry.name) && !rel.startsWith('dist')) continue;
+        walk(full, depth + 1);
+      } else if (entry.isFile()) {
+        const stat = fs.statSync(full);
+        if (rel.startsWith('dist/')) distFiles++;
+        if (entry.name.toLowerCase().endsWith('.apk')) {
+          apks.push({ relPath: rel, name: entry.name, bytes: stat.size, updatedAt: stat.mtime.toISOString() });
+        }
+        if (rel === 'artifacts/manifest.json') continue;
+        const group = rel.startsWith('artifacts/')
+          ? 'artifacts'
+          : rel.startsWith('src/')
+            ? 'source'
+            : rel.startsWith('dist/')
+              ? 'web-build'
+              : 'config';
+        files.push({
+          relPath: rel,
+          name: entry.name,
+          group,
+          bytes: stat.size,
+          updatedAt: stat.mtime.toISOString(),
+        });
+      }
+    }
+  }
+
+  function walkApks(dir) {
+    try {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkApks(full);
+        else if (entry.name.toLowerCase().endsWith('.apk')) {
+          const stat = fs.statSync(full);
+          const rel = path.relative(ws, full).replace(/\\/g, '/');
+          apks.push({ relPath: rel, name: entry.name, bytes: stat.size, updatedAt: stat.mtime.toISOString() });
+        }
+      }
+    } catch {}
+  }
+
+  walk(ws);
+  files.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+
+  const aiRelSet = new Set(manifest.deliverables.map((d) => d.relPath));
+  const enrichedFiles = files.map((f) => ({
+    ...f,
+    aiTouched: aiRelSet.has(f.relPath),
+  }));
+
+  return {
+    exists: true,
+    workspace: ws,
+    projectName: info.name,
+    artifacts,
+    deliverables: manifest.deliverables,
+    files: enrichedFiles,
+    builds: {
+      hasDist: fs.existsSync(path.join(ws, 'dist')) && distFiles > 0,
+      distFiles,
+      apks,
+    },
+  };
+}
+
+export function readProjectFileSafe(workspace, relPath) {
+  const ws = path.resolve(workspace || '');
+  if (!ws || !fs.existsSync(ws)) throw new Error('Workspace not found.');
+  const cleanRel = String(relPath || '').replace(/^[/\\]+/, '');
+  if (!cleanRel) throw new Error('File path is required.');
+  const full = path.resolve(ws, cleanRel);
+  if (!isInsideDir(ws, full)) throw new Error('Access denied: path is outside active workspace.');
+  if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Error(`File not found: ${cleanRel}`);
+  const stat = fs.statSync(full);
+  const ext = path.extname(full).toLowerCase();
+  const binaryExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.gif', '.apk', '.zip', '.pdf', '.woff2', '.ttf']);
+  return {
+    fullPath: full,
+    relPath: path.relative(ws, full).replace(/\\/g, '/'),
+    name: path.basename(full),
+    bytes: stat.size,
+    isBinary: binaryExts.has(ext),
+    updatedAt: stat.mtime.toISOString(),
+  };
+}
+
+// Pure-Node.js zero-dependency ZIP builder (cross-platform, instant, no PowerShell/zip binary needed)
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32Buf(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function writeZipArchive(outFile, fileEntries) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const { relPath, fullPath } of fileEntries) {
+    const nameBuf = Buffer.from(relPath.replace(/\\/g, '/'), 'utf8');
+    const raw = fs.readFileSync(fullPath);
+    const crc = crc32Buf(raw);
+    const compressed = zlib.deflateRawSync(raw, { level: 6 });
+
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0); // local file header sig
+    localHeader.writeUInt16LE(20, 4); // version needed
+    localHeader.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
+    localHeader.writeUInt16LE(8, 8); // deflate
+    localHeader.writeUInt16LE(0, 10);
+    localHeader.writeUInt16LE(0, 12);
+    localHeader.writeUInt32LE(crc, 14);
+    localHeader.writeUInt32LE(compressed.length, 18);
+    localHeader.writeUInt32LE(raw.length, 22);
+    localHeader.writeUInt16LE(nameBuf.length, 26);
+    localHeader.writeUInt16LE(0, 28);
+
+    localParts.push(localHeader, nameBuf, compressed);
+
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0); // central dir sig
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0x0800, 8);
+    centralHeader.writeUInt16LE(8, 10);
+    centralHeader.writeUInt16LE(0, 12);
+    centralHeader.writeUInt16LE(0, 14);
+    centralHeader.writeUInt32LE(crc, 16);
+    centralHeader.writeUInt32LE(compressed.length, 20);
+    centralHeader.writeUInt32LE(raw.length, 24);
+    centralHeader.writeUInt16LE(nameBuf.length, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt32LE(offset, 42);
+
+    centralParts.push(centralHeader, nameBuf);
+    offset += localHeader.length + nameBuf.length + compressed.length;
+  }
+
+  const centralBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(fileEntries.length, 8);
+  eocd.writeUInt16LE(fileEntries.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  fs.writeFileSync(outFile, Buffer.concat([...localParts, centralBuf, eocd]));
+}
+
+export function buildProjectZip(workspace, scope = 'full') {
+  const ws = path.resolve(workspace || '');
+  const info = inspectWorkspaceInfo(ws);
+  if (!info.exists) throw new Error('Workspace not found.');
+
+  let baseDir = ws;
+  let suffix = 'complete-app';
+  if (scope === 'dist') {
+    baseDir = path.join(ws, 'dist');
+    suffix = 'web-build';
+    if (!fs.existsSync(baseDir)) throw new Error('No web build (dist/) found yet. Click "Build Web" first.');
+  } else if (scope === 'artifacts') {
+    baseDir = artifactsDirFor(ws);
+    suffix = 'artifacts';
+    if (!fs.existsSync(baseDir)) throw new Error('No saved artifacts yet. Save a plan or run QA Gate first.');
+  }
+
+  const safeProject = slugify(info.name || path.basename(ws));
+  const downloadName = `${safeProject}-${suffix}.zip`;
+  const tempZip = path.join(os.tmpdir(), `gdl-${safeProject}-${crypto.randomBytes(4).toString('hex')}.zip`);
+
+  const skipDirs = new Set(['node_modules', '.git', '.gradle', '.idea']);
+  const fileEntries = [];
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (fileEntries.length >= 2500) break;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!skipDirs.has(entry.name)) walk(full);
+      } else if (entry.isFile()) {
+        const rel = path.relative(baseDir, full).replace(/\\/g, '/');
+        if (rel) fileEntries.push({ relPath: rel, fullPath: full });
+      }
+    }
+  };
+  walk(baseDir);
+
+  if (!fileEntries.length) throw new Error('No files found to archive.');
+  writeZipArchive(tempZip, fileEntries);
+
+  const bytes = fs.statSync(tempZip).size;
+  return { zipPath: tempZip, filename: downloadName, bytes, fileCount: fileEntries.length };
 }

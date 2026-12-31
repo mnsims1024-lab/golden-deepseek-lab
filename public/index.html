@@ -45,44 +45,242 @@
     </div>
 
     <nav class="nav-tabs" role="tablist">
-      <button class="nav-tab active" data-tab="studio" role="tab" aria-selected="true">
+      <button class="nav-tab active" data-tab="planning" role="tab" aria-selected="true">
+        <span class="tab-dot"></span>Planning Room
+      </button>
+      <button class="nav-tab" data-tab="studio" role="tab" aria-selected="false">
         <span class="tab-dot"></span>App Studio
       </button>
       <button class="nav-tab" data-tab="lab" role="tab" aria-selected="false">
         <span class="tab-dot"></span>Agent Lab
       </button>
+      <button class="nav-tab" data-tab="artifacts" role="tab" aria-selected="false">
+        <span class="tab-dot"></span>Artifact Room
+      </button>
       <button class="nav-tab" data-tab="brains" role="tab" aria-selected="false">
-        <span class="tab-dot"></span>Brain Puller
+        <span class="tab-dot"></span>Brains
       </button>
       <button class="nav-tab" data-tab="claude" role="tab" aria-selected="false">
         <span class="tab-dot"></span>Claude Bridge
       </button>
       <button class="nav-tab" data-tab="github" role="tab" aria-selected="false">
-        <span class="tab-dot"></span>Skills Hub
-      </button>
-      <button class="nav-tab" data-tab="blueprint" role="tab" aria-selected="false">
-        <span class="tab-dot"></span>Blueprint
+        <span class="tab-dot"></span>Skills
       </button>
     </nav>
 
     <div class="telemetry-pills">
       <button class="pill pill-perm" id="openPermsDrawerBtn" title="Control every AI permission, rule, and no-shutdown limit">
         <span>🎛 Permissions</span>
-        <span class="badge badge-cyan" id="permsSummaryBadge">9/9</span>
+        <span class="badge badge-cyan" id="permsSummaryBadge">10/10</span>
       </button>
       <div class="pill" id="ollamaStatusPill" title="Local Ollama &amp; Ollama Cloud connection">
         <span class="status-led" id="ollamaLed"></span>
         <span id="ollamaStatusText">Connecting Ollama…</span>
       </div>
+      <button class="icon-btn" id="openBlueprintBtn" title="How Golden DeepSeek Lab Works">?</button>
       <button class="icon-btn" id="refreshStatusBtn" title="Refresh Ollama, Studio &amp; CLI status">↻</button>
     </div>
   </header>
 
   <main class="shell">
     <!-- ================================================================ -->
+    <!-- VIEW A: PLANNING ROOM (Describe, Checklist, Prep & Commit Build) -->
+    <!-- ================================================================ -->
+    <section class="view active" id="view-planning">
+      <div class="planning-grid">
+        <!-- Step 1: Describe What You Want & Checklist -->
+        <div class="panel pad plan-col">
+          <div class="section-head">
+            <div>
+              <div class="hero-eyebrow" style="margin-bottom:2px;">STEP 1 · SCOPE &amp; CHECKLIST</div>
+              <h2>Describe What You Want</h2>
+            </div>
+            <span class="badge badge-gold">PLAN FIRST</span>
+          </div>
+          <p class="subtitle" style="margin-bottom:12px;">Get every screen, feature, and detail down cleanly before committing to a build.</p>
+
+          <div class="plan-fields">
+            <div class="form-grid">
+              <div class="control-group">
+                <label for="planAppName">App / Project Name</label>
+                <input type="text" id="planAppName" class="mono-input" placeholder="e.g. Budget Compass" />
+              </div>
+              <div class="control-group">
+                <label for="planTheme">Design Theme Preset</label>
+                <select id="planTheme" class="select-input">
+                  <option value="precision" selected>Dark Precision (Obsidian + Gold)</option>
+                  <option value="editorial">Editorial Craft (Alabaster + Serif)</option>
+                  <option value="minimal">Studio Minimal (Clean Light + Cobalt)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <label for="planIdeaInput">Vision, Users &amp; Goal</label>
+              <textarea id="planIdeaInput" rows="4" placeholder="Describe what you want to build, who it helps, the vibe, and any special details…"></textarea>
+            </div>
+
+            <div class="plan-platforms">
+              <label class="inline-check">
+                <input type="checkbox" id="planPlatWeb" checked />
+                <span>Web &amp; Desktop App</span>
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="planPlatAndroid" checked />
+                <span>Android APK (Capacitor)</span>
+              </label>
+            </div>
+
+            <div class="plan-list-box">
+              <div class="section-head" style="margin-bottom:6px;">
+                <h3>Screens &amp; Pages</h3>
+                <span class="mono muted" id="planScreensCount">3 items</span>
+              </div>
+              <div id="planScreensList" class="plan-checklist"></div>
+              <div class="plan-add-row">
+                <input type="text" id="planAddScreenInput" class="mono-input" placeholder="Add screen (e.g. Reports, Profile)…" />
+                <button type="button" class="mini-btn" id="planAddScreenBtn">+ Add</button>
+              </div>
+            </div>
+
+            <div class="plan-list-box">
+              <div class="section-head" style="margin-bottom:6px;">
+                <h3>Key Features &amp; Quality Requirements</h3>
+                <span class="mono muted" id="planFeaturesCount">4 items</span>
+              </div>
+              <div id="planFeaturesList" class="plan-checklist"></div>
+              <div class="plan-add-row">
+                <input type="text" id="planAddFeatureInput" class="mono-input" placeholder="Add feature (e.g. CSV Export, Reminders)…" />
+                <button type="button" class="mini-btn" id="planAddFeatureBtn">+ Add</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2 & 3: Pick Where to Build + Tools, Skills & Permissions Prep -->
+        <div class="panel pad plan-col">
+          <div class="section-head">
+            <div>
+              <div class="hero-eyebrow" style="margin-bottom:2px;">STEP 2 &amp; 3 · DESTINATION &amp; PREP</div>
+              <h2>Where &amp; How to Build</h2>
+            </div>
+            <span class="badge badge-cyan">PRE-FLIGHT</span>
+          </div>
+          <p class="subtitle" style="margin-bottom:12px;">Pick your target folder and lock in your builder, tools, skills, and permissions once so the build flows smoothly.</p>
+
+          <div class="plan-card">
+            <div class="catalog-head" style="margin-top:0;">Pick Where to Build</div>
+            <div class="plan-dest-tabs">
+              <label class="plan-radio-card">
+                <input type="radio" name="planDestMode" id="planDestModeNew" value="new" checked />
+                <div>
+                  <strong>Create New Golden App</strong>
+                  <span class="muted">Clones Golden Template into <code>projects/&lt;slug&gt;</code></span>
+                </div>
+              </label>
+              <label class="plan-radio-card">
+                <input type="radio" name="planDestMode" id="planDestModeExisting" value="existing" />
+                <div>
+                  <strong>Existing Project / Folder</strong>
+                  <span class="muted">Build inside an existing workspace</span>
+                </div>
+              </label>
+            </div>
+
+            <div id="planDestNewBox" class="plan-dest-sub">
+              <div class="control-group">
+                <label for="planAppId">Android Package ID (auto-filled)</label>
+                <input type="text" id="planAppId" class="mono-input" placeholder="com.goldenstudio.mynewapp" />
+              </div>
+              <div class="mono muted" style="font-size:11px;margin-top:4px;" id="planNewPathPreview">Destination: projects/my-app</div>
+            </div>
+
+            <div id="planDestExistingBox" class="plan-dest-sub hidden">
+              <div class="control-group">
+                <label for="planExistingSelect">Select Existing Studio Project</label>
+                <select id="planExistingSelect" class="select-input"></select>
+              </div>
+              <div class="control-group" style="margin-top:6px;">
+                <label for="planCustomPathInput">Or Custom Folder Path</label>
+                <input type="text" id="planCustomPathInput" class="mono-input" placeholder="Leave blank to use selected project above" />
+              </div>
+            </div>
+          </div>
+
+          <div class="plan-card">
+            <div class="catalog-head" style="margin-top:0;">Builder Engine &amp; AI Brain</div>
+            <div class="form-grid">
+              <div class="control-group">
+                <label for="planEngineSelect">Builder Engine</label>
+                <select id="planEngineSelect" class="select-input">
+                  <option value="lab" selected>Agent Lab (DeepSeek Harness)</option>
+                  <option value="claude">Claude Code × Ollama Bridge</option>
+                </select>
+              </div>
+              <div class="control-group">
+                <label for="planModelSelect">AI Brain (Ollama / Cloud)</label>
+                <select id="planModelSelect" class="select-input"></select>
+              </div>
+            </div>
+          </div>
+
+          <div class="plan-card">
+            <div class="section-head" style="margin-bottom:6px;">
+              <div class="catalog-head" style="margin:0;">Tools &amp; Permissions Prep</div>
+              <button type="button" class="mini-btn" id="planOpenPermsBtn">Full Drawer</button>
+            </div>
+            <div class="preset-row" style="margin-bottom:8px;">
+              <button type="button" class="mini-btn plan-preset-btn" data-perm-preset="safe">🔒 Safe</button>
+              <button type="button" class="mini-btn plan-preset-btn" data-perm-preset="builder">🛠 Studio Builder</button>
+              <button type="button" class="mini-btn plan-preset-btn" data-perm-preset="full">⚡ Full Autonomy</button>
+            </div>
+            <div class="plan-switches">
+              <label class="inline-check"><input type="checkbox" id="planPermRead" checked /><span>Read, Search &amp; Skill Refs</span></label>
+              <label class="inline-check"><input type="checkbox" id="planPermWrite" checked /><span>Surgical Edit &amp; Create Files</span></label>
+              <label class="inline-check"><input type="checkbox" id="planPermQa" checked /><span>Automated QA Gate (<code>qa_verify</code>)</span></label>
+              <label class="inline-check"><input type="checkbox" id="planPermShell" checked /><span>Shell / Build / Test Commands</span></label>
+              <label class="inline-check"><input type="checkbox" id="planPermOutside" /><span>Allow Outside Workspace (Keep OFF)</span></label>
+            </div>
+          </div>
+
+          <div class="plan-card">
+            <div class="catalog-head" style="margin-top:0;">Active Studio Skills for This Build</div>
+            <div id="planSkillsList" class="plan-skills-chips"></div>
+          </div>
+        </div>
+
+        <!-- Step 4: Blueprint Review, Readiness & Commit -->
+        <div class="panel pad plan-col">
+          <div class="section-head">
+            <div>
+              <div class="hero-eyebrow" style="margin-bottom:2px;">STEP 4 · REVIEW &amp; COMMIT</div>
+              <h2>Master Build Blueprint</h2>
+            </div>
+            <span class="badge badge-emerald" id="planReadinessBadge">CHECKING</span>
+          </div>
+
+          <div id="planReadinessList" class="plan-readiness"></div>
+
+          <div class="action-row" style="margin:10px 0 8px;">
+            <button type="button" class="btn btn-secondary" id="planAiDraftBtn">✨ Expand Spec with AI</button>
+            <button type="button" class="btn btn-ghost" id="planSyncDraftBtn">↻ Sync from Checklist</button>
+          </div>
+
+          <textarea id="planBlueprintEditor" class="plan-blueprint-editor" placeholder="Click 'Sync from Checklist' or 'Expand Spec with AI' to generate your complete Markdown build blueprint before committing…"></textarea>
+
+          <div class="plan-commit-bar">
+            <button type="button" class="btn btn-ghost" id="planSaveArtifactBtn">💾 Save Plan to Artifact Room</button>
+            <button type="button" class="btn btn-gold" id="planCommitBuildBtn">✦ Commit &amp; Start Building →</button>
+          </div>
+          <p class="hint">Committing creates/selects your project, saves <code>PLAN.md</code> into the <strong>Artifact Room</strong>, applies all tools &amp; permissions, and hands the finished blueprint straight to your builder.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
     <!-- VIEW 0: GOLDEN APP STUDIO (Template Spawner + Live Split Preview)-->
     <!-- ================================================================ -->
-    <section class="view active" id="view-studio">
+    <section class="view" id="view-studio">
       <div class="studio-grid">
         <!-- Left Column: New Golden App + Projects + Spec Launcher -->
         <aside class="panel studio-left">
@@ -158,6 +356,7 @@
               <button class="btn btn-secondary" id="studioQaBtn">✓ Run QA Gate</button>
               <button class="btn btn-ghost" id="studioBuildBtn">Build Web</button>
               <button class="btn btn-ghost" id="studioCapSyncBtn" title="Build web bundle and sync Android Capacitor project">Sync Android APK</button>
+              <button class="btn btn-ghost" id="studioOpenArtifactsBtn" title="Open Artifact Room to inspect and download files">📦 Artifacts</button>
             </div>
           </div>
 
@@ -445,6 +644,94 @@
             </div>
           </div>
         </aside>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 1B: ARTIFACT ROOM (Deliverables, Files & App Download Hub)  -->
+    <!-- ================================================================ -->
+    <section class="view" id="view-artifacts">
+      <div class="artifact-shell">
+        <!-- Top Download & Export Hub -->
+        <div class="panel artifact-download-bar">
+          <div class="artifact-bar-meta">
+            <div class="hero-eyebrow" style="margin-bottom:2px;">ARTIFACT ROOM · DELIVERABLES &amp; DOWNLOADS</div>
+            <div class="studio-active-title">
+              <strong id="artProjectName">Active Project</strong>
+              <span class="badge badge-gold" id="artCountsBadge">0 artifacts · 0 files</span>
+              <span class="badge badge-emerald hidden" id="artDistReadyBadge">Web Build Ready (dist/)</span>
+              <span class="badge badge-cyan hidden" id="artApkReadyBadge">Android APK Found</span>
+            </div>
+            <div class="mono muted studio-active-path" id="artWorkspacePath">—</div>
+          </div>
+
+          <div class="artifact-download-actions">
+            <button type="button" class="btn btn-gold" id="artDownloadFullBtn">⬇ Download Complete App + All Files (.zip)</button>
+            <button type="button" class="btn btn-secondary" id="artDownloadDistBtn">⬇ Web Build Only (dist.zip)</button>
+            <button type="button" class="btn btn-ghost" id="artDownloadArtBtn">⬇ Plans &amp; Reports (.zip)</button>
+            <button type="button" class="btn btn-ghost" id="artNewNoteBtn">+ Save Note</button>
+            <button type="button" class="icon-btn" id="artRefreshBtn" title="Refresh Artifact Room">↻</button>
+          </div>
+        </div>
+
+        <!-- Main 2-Column Room: File/Deliverable Browser + Live Viewer -->
+        <div class="artifact-grid">
+          <aside class="panel artifact-list-panel">
+            <div class="panel-section">
+              <div class="filter-chips" id="artFilterChips">
+                <button class="chip active" data-art-filter="all">All</button>
+                <button class="chip" data-art-filter="artifacts">Plans &amp; Reports</button>
+                <button class="chip" data-art-filter="ai">AI Created/Edited</button>
+                <button class="chip" data-art-filter="source">App Source (src/)</button>
+                <button class="chip" data-art-filter="builds">Builds &amp; APKs</button>
+              </div>
+              <input type="text" id="artSearchInput" class="mono-input" placeholder="Filter artifacts and created files…" />
+            </div>
+
+            <div class="artifact-scroll-area">
+              <div class="artifact-section-block" id="artSavedSection">
+                <div class="catalog-head" style="margin-top:0;">Saved Plans, QA Reports &amp; Deliverables</div>
+                <div id="artSavedList" class="artifact-items">
+                  <div class="empty-mini">Plans saved from the Planning Room, QA Gate reports, and saved AI deliverables appear here automatically.</div>
+                </div>
+              </div>
+
+              <div class="artifact-section-block" id="artBuildsSection">
+                <div class="catalog-head">Detected Android APKs &amp; Web Builds</div>
+                <div id="artBuildsList" class="artifact-items">
+                  <div class="empty-mini">Run Build Web or Sync Android APK in App Studio to generate shippable build packages.</div>
+                </div>
+              </div>
+
+              <div class="artifact-section-block">
+                <div class="catalog-head">All Project Files Created</div>
+                <div id="artFilesList" class="artifact-items">
+                  <div class="empty-mini">Select or create a project to browse and download all generated files.</div>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <div class="panel artifact-viewer-panel">
+            <div class="artifact-viewer-head">
+              <div style="min-width:0;">
+                <strong id="artViewerTitle">Select an artifact or file to preview</strong>
+                <div class="mono muted" style="font-size:11px;" id="artViewerMeta">Click any plan, QA report, or generated source file on the left to inspect or download it.</div>
+              </div>
+              <div class="action-row">
+                <button type="button" class="mini-btn hidden" id="artToggleRenderBtn">Raw / Preview</button>
+                <button type="button" class="mini-btn hidden" id="artCopyFileBtn">Copy</button>
+                <button type="button" class="btn btn-gold hidden" id="artDownloadSingleBtn">⬇ Download File</button>
+              </div>
+            </div>
+            <div class="artifact-viewer-body" id="artViewerBody">
+              <div class="preview-placeholder">
+                <div class="hero-eyebrow">READY TO INSPECT &amp; DOWNLOAD</div>
+                <p>Every plan from your <strong>Planning Room</strong>, every <strong>QA Gate Report</strong>, every deliverable saved from <strong>Agent Lab / Claude Bridge</strong>, and every file created in your app is collected here—ready to view or download individually or as one complete <code>.zip</code> package.</p>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 

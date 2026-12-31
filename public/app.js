@@ -74,6 +74,7 @@ function renderMarkdown(md) {
   text = text.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
   text = text.replace(/^### (.+)$/gm, '<h4>$1</h4>');
   text = text.replace(/^## (.+)$/gm, '<h3>$1</h3>');
+  text = text.replace(/^# (.+)$/gm, '<h2>$1</h2>');
   return text.replace(/\n/g, '<br>');
 }
 
@@ -196,8 +197,10 @@ async function loadStatus() {
     renderStudioProjects();
     renderToolchainsMeta();
     renderPreviewUi();
+    syncPlanningRoomFromState();
     await refreshWorkspaceInfo();
     await refreshSnippets();
+    await refreshArtifactRoom();
   } catch (err) {
     $('ollamaLed').className = 'status-led offline';
     $('ollamaStatusText').textContent = 'Studio Server Offline';
@@ -221,6 +224,10 @@ function renderModelSelects() {
   $('claudeModelSelect').innerHTML = optsHtml;
   $('claudeModelSelect').value = state.claudeModel;
   $('bridgeTargetModel').textContent = state.claudeModel || '(none)';
+  if ($('planModelSelect')) {
+    $('planModelSelect').innerHTML = optsHtml;
+    $('planModelSelect').value = state.activeModel;
+  }
 }
 
 function renderPlugins() {
@@ -308,6 +315,7 @@ function setActiveWorkspace(wsPath, announce = true) {
   $('workspaceInput').value = wsPath;
   renderStudioProjects();
   refreshWorkspaceInfo();
+  refreshArtifactRoom();
   if (announce) toast(`Active workspace set to ${wsPath.split(/[\\/]/).pop()}`);
 }
 
@@ -692,6 +700,7 @@ function syncPermsDrawerFromState() {
   if ($('claudePermSelect')) $('claudePermSelect').value = state.claudePermissionMode;
   $('permCustomRules').value = state.customRules;
   updatePermsSummaryBadge();
+  syncPlanningPermsFromState();
 }
 
 function applyPermsFromDrawer() {
@@ -1004,7 +1013,7 @@ function updateLastToolCard(assistantEl, name, result) {
   scrollChat();
 }
 
-function renderTurnFooter(assistantEl, m) {
+function renderTurnFooter(assistantEl, m, rawText = '') {
   const footer = assistantEl.querySelector('.msg-footer');
   footer.classList.remove('hidden');
   footer.innerHTML = `
@@ -1012,7 +1021,20 @@ function renderTurnFooter(assistantEl, m) {
     <span>prompt ${m.promptTokens || 0} · gen ${m.evalTokens || 0}</span>
     <span>${m.totalMs || 0} ms</span>
     <span style="color:#6EE7B7">via local Ollama</span>
+    <button type="button" class="mini-btn msg-save-artifact-btn">💾 Save to Artifact Room</button>
   `;
+  const saveBtn = footer.querySelector('.msg-save-artifact-btn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', async () => {
+      const text = rawText || assistantEl.querySelector('.msg-content')?.innerText || '';
+      if (!text.trim()) return toast('No deliverable text to save yet.');
+      await saveDeliverableToArtifactRoom({
+        title: `AI Deliverable (${m.model || state.activeModel || 'Agent'})`,
+        category: 'deliverable',
+        content: text,
+      });
+    });
+  }
 }
 
 let scrollRaf = 0;
@@ -1171,7 +1193,7 @@ async function runHarnessPrompt(promptText) {
           $('mTokSec').textContent = `${m.tokPerSec} t/s`;
           $('mTokens').textContent = `${m.promptTokens} / ${m.evalTokens}`;
           $('mLatency').textContent = `${(m.totalMs / 1000).toFixed(1)}s`;
-          renderTurnFooter(assistantEl, m);
+          renderTurnFooter(assistantEl, m, rawContent);
           const pulse = assistantEl.querySelector('.pulse-dot');
           if (pulse) pulse.remove();
           pushTrace('turn_metrics', `${m.evalTokens} tokens @ ${m.tokPerSec} tok/s`);
@@ -1188,10 +1210,11 @@ async function runHarnessPrompt(promptText) {
         },
         done() {
           flushStreamPaint();
-          setPipelineStage('done', 'Complete · Check Live Preview in App Studio');
+          setPipelineStage('done', 'Complete · Check Live Preview or Artifact Room');
           state.messages.push({ role: 'user', content: promptText });
           if (rawContent) state.messages.push({ role: 'assistant', content: rawContent });
           loadSessions();
+          refreshArtifactRoom();
         },
       },
       state.abortController.signal
@@ -1514,7 +1537,25 @@ async function runClaudeLive(prompt) {
               .join('<br>');
             if (toolResults) addEvent('TOOL RESULT', toolResults);
           } else if (ev.type === 'result') {
-            addEvent(`FINAL RESULT (${ev.duration_ms || 0} ms)`, renderMarkdown(ev.result || JSON.stringify(ev)), 'result');
+            const finalText = ev.result || JSON.stringify(ev);
+            addEvent(`FINAL RESULT (${ev.duration_ms || 0} ms)`, renderMarkdown(finalText), 'result');
+            const lastCard = out.lastElementChild;
+            if (lastCard) {
+              const saveBtn = document.createElement('button');
+              saveBtn.type = 'button';
+              saveBtn.className = 'mini-btn';
+              saveBtn.style.marginTop = '8px';
+              saveBtn.textContent = '💾 Save Result to Artifact Room';
+              saveBtn.addEventListener('click', () =>
+                saveDeliverableToArtifactRoom({
+                  title: `Claude Bridge Deliverable (${model})`,
+                  category: 'deliverable',
+                  content: String(finalText),
+                })
+              );
+              lastCard.appendChild(saveBtn);
+            }
+            refreshArtifactRoom();
           }
         },
         claude_raw(d) {
@@ -1608,8 +1649,10 @@ function renderLabSkillsRail() {
       if (e.target.checked) state.enabledSkills.add(id);
       else state.enabledSkills.delete(id);
       renderLabSkillsRail();
+      renderPlanSkills();
     });
   });
+  renderPlanSkills();
 }
 
 function renderInstalledLocalPanels(data) {
@@ -1885,6 +1928,8 @@ function switchTab(tabName) {
   document.querySelectorAll('.view').forEach((v) => {
     v.classList.toggle('active', v.id === `view-${tabName}`);
   });
+  if (tabName === 'artifacts') refreshArtifactRoom();
+  if (tabName === 'planning') syncPlanningRoomFromState();
 }
 
 let heroEmptyClone = null;
@@ -2089,13 +2134,13 @@ function init() {
 
   loadSavedPermissions();
   syncPermsDrawerFromState();
+  initPlanningRoom();
+  initArtifactRoom();
   bindStarterCards();
   loadStatus();
   loadSessions();
   loadGithubLocal();
 }
-
-init();
 
 // ---------------------------------------------------------------------------
 // Skill Preview: big, readable view of a GitHub SKILL.md before installing it
@@ -2134,3 +2179,777 @@ function showSkillPreview(preview, repoName, skillPath, alsoClaude) {
     backdrop.querySelector('.skill-preview-cancel').focus();
   });
 }
+
+
+// ===========================================================================
+// PLANNING ROOM — Describe, Checklist, Destination, Prep & Commit to Build
+// ===========================================================================
+const planState = {
+  screens: [
+    { text: 'Home / Overview Dashboard', checked: true },
+    { text: 'Create & Edit Item (Bottom Sheet / Modal)', checked: true },
+    { text: 'Settings & Theme Switcher', checked: true },
+  ],
+  features: [
+    { text: 'Mobile-first 48px touch targets & Android safe areas', checked: true },
+    { text: 'Offline / Local storage with Zod validation', checked: true },
+    { text: 'Loading skeleton, Empty state & Error fallback', checked: true },
+    { text: 'Search, filter & easy export', checked: true },
+  ],
+};
+
+function slugifyClient(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+}
+
+function renderPlanChecklist(kind) {
+  const items = kind === 'screens' ? planState.screens : planState.features;
+  const listEl = $(kind === 'screens' ? 'planScreensList' : 'planFeaturesList');
+  const countEl = $(kind === 'screens' ? 'planScreensCount' : 'planFeaturesCount');
+  if (!listEl) return;
+
+  const checkedCount = items.filter((i) => i.checked).length;
+  if (countEl) countEl.textContent = `${checkedCount}/${items.length} selected`;
+
+  listEl.innerHTML = items
+    .map(
+      (item, idx) => `
+      <div class="plan-check-row">
+        <label>
+          <input type="checkbox" data-kind="${kind}" data-idx="${idx}" ${item.checked ? 'checked' : ''} />
+          <span>${escHtml(item.text)}</span>
+        </label>
+        <button type="button" class="plan-del-btn" data-del-kind="${kind}" data-idx="${idx}" title="Remove">✕</button>
+      </div>`
+    )
+    .join('');
+
+  listEl.querySelectorAll('input[data-kind]').forEach((cb) => {
+    cb.addEventListener('change', (e) => {
+      const idx = Number(e.target.dataset.idx);
+      items[idx].checked = e.target.checked;
+      renderPlanChecklist(kind);
+      renderPlanReadiness();
+    });
+  });
+
+  listEl.querySelectorAll('button[data-del-kind]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.idx);
+      items.splice(idx, 1);
+      renderPlanChecklist(kind);
+      renderPlanReadiness();
+    });
+  });
+}
+
+function renderPlanSkills() {
+  const box = $('planSkillsList');
+  if (!box) return;
+  if (!state.installedSkills.length) {
+    box.innerHTML = '<span class="muted" style="font-size:11.5px;">No skills installed yet.</span>';
+    return;
+  }
+  box.innerHTML = state.installedSkills
+    .map((s) => {
+      const checked = state.enabledSkills.has(s.id);
+      return `
+        <label class="plan-skill-pill">
+          <input type="checkbox" data-plan-skill="${escHtml(s.id)}" ${checked ? 'checked' : ''} />
+          <span>${escHtml(s.name)}</span>
+        </label>`;
+    })
+    .join('');
+
+  box.querySelectorAll('input[data-plan-skill]').forEach((cb) => {
+    cb.addEventListener('change', (e) => {
+      const id = e.target.dataset.planSkill;
+      if (e.target.checked) state.enabledSkills.add(id);
+      else state.enabledSkills.delete(id);
+      renderLabSkillsRail();
+      renderPlanReadiness();
+    });
+  });
+}
+
+function syncPlanningPermsFromState() {
+  if (!$('planPermRead')) return;
+  $('planPermRead').checked =
+    state.enabledPlugins.has('fs_list') || state.enabledPlugins.has('fs_read') || state.enabledPlugins.has('fs_search');
+  $('planPermWrite').checked = state.enabledPlugins.has('fs_edit') || state.enabledPlugins.has('fs_write');
+  $('planPermQa').checked = state.enabledPlugins.has('qa_verify');
+  $('planPermShell').checked = state.enabledPlugins.has('shell_exec');
+  $('planPermOutside').checked = state.allowOutsideWorkspace;
+  renderPlanReadiness();
+}
+
+function applyPlanningPermsToState() {
+  const setP = (id, on) => (on ? state.enabledPlugins.add(id) : state.enabledPlugins.delete(id));
+  const readOn = $('planPermRead').checked;
+  setP('fs_list', readOn);
+  setP('fs_read', readOn);
+  setP('fs_search', readOn);
+  setP('skill_read_ref', readOn);
+  const writeOn = $('planPermWrite').checked;
+  setP('fs_edit', writeOn);
+  setP('fs_write', writeOn);
+  setP('qa_verify', $('planPermQa').checked);
+  setP('shell_exec', $('planPermShell').checked);
+  state.allowOutsideWorkspace = $('planPermOutside').checked;
+  renderPlugins();
+  syncPermsDrawerFromState();
+  savePermissions();
+}
+
+function syncPlanningRoomFromState() {
+  if (!$('planExistingSelect')) return;
+  const projects = state.studioProjects || [];
+  $('planExistingSelect').innerHTML = projects.length
+    ? projects.map((p) => `<option value="${escHtml(p.workspace)}">${escHtml(p.name || p.slug)} (${escHtml(p.slug)})</option>`).join('')
+    : '<option value="">No existing projects yet — choose Create New Golden App</option>';
+  if (state.workspace && projects.some((p) => p.workspace === state.workspace)) {
+    $('planExistingSelect').value = state.workspace;
+  }
+  syncPlanningPermsFromState();
+  renderPlanSkills();
+  renderPlanReadiness();
+}
+
+function getPlannedDestinationInfo() {
+  const isNew = $('planDestModeNew')?.checked;
+  if (isNew) {
+    const name = $('planAppName')?.value.trim() || '';
+    const slug = slugifyClient(name);
+    return { mode: 'new', ready: Boolean(name), label: slug ? `projects/${slug}` : 'Enter an App Name', appName: name, slug };
+  }
+  const custom = $('planCustomPathInput')?.value.trim() || '';
+  const selected = $('planExistingSelect')?.value || state.workspace || '';
+  const target = custom || selected;
+  return { mode: 'existing', ready: Boolean(target), label: target || 'Pick a project folder', workspace: target };
+}
+
+function renderPlanReadiness() {
+  const box = $('planReadinessList');
+  const badge = $('planReadinessBadge');
+  if (!box || !badge) return;
+
+  const hasIdea = Boolean($('planIdeaInput')?.value.trim());
+  const dest = getPlannedDestinationInfo();
+  const hasModel = Boolean($('planModelSelect')?.value || state.activeModel);
+  const canWrite = state.enabledPlugins.has('fs_edit') || state.enabledPlugins.has('fs_write');
+
+  const items = [
+    { ok: hasIdea, label: 'Idea Described', val: hasIdea ? 'Ready' : 'Needed' },
+    { ok: dest.ready, label: 'Build Location', val: dest.ready ? (dest.mode === 'new' ? 'New App' : 'Selected') : 'Pick One' },
+    { ok: hasModel, label: 'AI Brain', val: hasModel ? 'Ready' : 'No Model' },
+    { ok: canWrite, label: 'Builder Tools', val: canWrite ? `${state.enabledPlugins.size} ON` : 'Read-Only' },
+  ];
+
+  box.innerHTML = items
+    .map(
+      (i) => `
+      <div class="readiness-chip ${i.ok ? 'ok' : 'warn'}">
+        <span>${i.ok ? '✓' : '•'} ${escHtml(i.label)}</span>
+        <strong class="mono">${escHtml(i.val)}</strong>
+      </div>`
+    )
+    .join('');
+
+  const readyCount = items.filter((i) => i.ok).length;
+  badge.textContent = readyCount === items.length ? 'READY TO BUILD' : `${readyCount}/${items.length} PREPPED`;
+  badge.className = `badge ${readyCount === items.length ? 'badge-emerald' : 'badge-gold'}`;
+}
+
+function buildPlanMarkdownFromChecklist() {
+  const appName = $('planAppName').value.trim() || state.workspaceInfo?.name || 'Untitled Golden App';
+  const theme = $('planTheme').value;
+  const idea = $('planIdeaInput').value.trim() || '(Describe your goal and target users here)';
+  const platforms = [
+    $('planPlatWeb').checked ? 'Web & Desktop App' : null,
+    $('planPlatAndroid').checked ? 'Android APK (Capacitor)' : null,
+  ].filter(Boolean);
+  const screens = planState.screens.filter((s) => s.checked).map((s) => `- [ ] ${s.text}`);
+  const features = planState.features.filter((f) => f.checked).map((f) => `- [ ] ${f.text}`);
+  const dest = getPlannedDestinationInfo();
+  const engine = $('planEngineSelect').value === 'claude' ? 'Claude Code × Ollama Bridge' : 'Agent Lab (DeepSeek Harness)';
+  const model = $('planModelSelect').value || state.activeModel || '(selected model)';
+  const skills = [...state.enabledSkills];
+
+  return `# ${appName} — Golden Studio Build Blueprint
+
+## 1. Vision & Goal
+${idea}
+
+## 2. Target Platforms & Design Direction
+- **Platforms:** ${platforms.join(', ') || 'Web & Desktop'}
+- **Theme Preset:** \`${theme}\` (locked tokens in \`src/styles/theme.css\`)
+- **Build Destination:** \`${dest.label}\`
+
+## 3. Screens & Navigation Checklist
+${screens.length ? screens.join('\n') : '- [ ] Home Screen'}
+
+## 4. Key Features & Quality Requirements
+${features.length ? features.join('\n') : '- [ ] Core user workflow with Zod validation'}
+
+## 5. Builder Prep & Studio Guardrails
+- **Builder Engine:** ${engine}
+- **AI Brain:** \`${model}\`
+- **Active Tools (${state.enabledPlugins.size}):** ${[...state.enabledPlugins].join(', ')}
+- **Active Skills:** ${skills.length ? skills.join(', ') : 'None'}
+- **Standards:** Follow \`AGENTS.md\`, reuse \`src/components/ui/*\` + Lucide icons, strict 8px spacing grid, 48px mobile touch targets, Loading/Empty/Error states, and verify with \`qa_verify\` before finishing.
+`;
+}
+
+async function resolveOrCreatePlanWorkspace() {
+  const dest = getPlannedDestinationInfo();
+  if (dest.mode === 'new') {
+    if (!dest.appName) throw new Error('Enter an App / Project Name in Step 1 first.');
+    // Reuse existing project if the same slug was already created in this planning session
+    const existing = (state.studioProjects || []).find((p) => p.slug === dest.slug);
+    if (existing) {
+      setActiveWorkspace(existing.workspace, false);
+      return existing.workspace;
+    }
+    const res = await fetch('/api/studio/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        appName: dest.appName,
+        appId: $('planAppId').value.trim(),
+        theme: $('planTheme').value,
+      }),
+    }).then((r) => r.json());
+    if (res.error) throw new Error(res.error);
+    setActiveWorkspace(res.workspace, false);
+    await refreshStudioOverview();
+    toast(`Created Golden App "${res.appName}" at ${res.slug}`);
+    return res.workspace;
+  }
+
+  if (!dest.workspace) throw new Error('Select an existing project or enter a target folder path in Step 2.');
+  setActiveWorkspace(dest.workspace, false);
+  return dest.workspace;
+}
+
+async function handlePlanAiDraft() {
+  const model = $('planModelSelect').value || state.activeModel;
+  const idea = $('planIdeaInput').value.trim();
+  if (!model) return toast('Select an Ollama / Cloud model first.');
+  if (!idea) return toast('Describe what you want to build in Step 1 first.');
+
+  const btn = $('planAiDraftBtn');
+  btn.disabled = true;
+  btn.textContent = '✨ Drafting Blueprint…';
+  try {
+    const res = await fetch('/api/studio/plan/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        appName: $('planAppName').value.trim() || 'Untitled Golden App',
+        idea,
+        theme: $('planTheme').value,
+        screens: planState.screens.filter((s) => s.checked).map((s) => s.text),
+        features: planState.features.filter((f) => f.checked).map((f) => f.text),
+        platforms: [
+          $('planPlatWeb').checked ? 'Web / Desktop' : null,
+          $('planPlatAndroid').checked ? 'Android APK (Capacitor)' : null,
+        ].filter(Boolean),
+      }),
+    }).then((r) => r.json());
+    if (res.error) throw new Error(res.error);
+    $('planBlueprintEditor').value = res.planMarkdown || '';
+    toast(`AI Blueprint drafted using ${model} — review & edit before committing!`);
+  } catch (err) {
+    toast(`AI Draft failed: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '✨ Expand Spec with AI';
+  }
+}
+
+async function handlePlanSaveToArtifacts() {
+  try {
+    const ws = await resolveOrCreatePlanWorkspace();
+    let blueprint = $('planBlueprintEditor').value.trim();
+    if (!blueprint) {
+      blueprint = buildPlanMarkdownFromChecklist();
+      $('planBlueprintEditor').value = blueprint;
+    }
+    const appName = $('planAppName').value.trim() || state.workspaceInfo?.name || 'Project';
+    await saveDeliverableToArtifactRoom({
+      workspace: ws,
+      title: `${appName} — Build Blueprint`,
+      filename: 'PLAN.md',
+      category: 'plan',
+      content: blueprint,
+    });
+    return { ws, blueprint };
+  } catch (err) {
+    toast(err.message);
+    return null;
+  }
+}
+
+async function handleCommitAndBuild() {
+  const btn = $('planCommitBuildBtn');
+  btn.disabled = true;
+  btn.textContent = 'Preparing Build…';
+  try {
+    const saved = await handlePlanSaveToArtifacts();
+    if (!saved) return;
+
+    const chosenModel = $('planModelSelect').value || state.activeModel;
+    if (chosenModel) {
+      state.activeModel = chosenModel;
+      state.claudeModel = chosenModel;
+      renderModelSelects();
+    }
+
+    const buildPrompt = `We have completed our Planning Room checklist and saved the finalized blueprint to artifacts/PLAN.md.
+
+FOLLOW THIS APPROVED BLUEPRINT FROM START TO FINISH:
+
+${saved.blueprint}
+
+EXECUTION INSTRUCTIONS:
+1. Inspect AGENTS.md and src/App.tsx first.
+2. Implement all screens, features, and states cleanly using src/components/ui/* primitives, AppShell, Sheet, lucide-react icons, and src/styles/theme.css tokens.
+3. Prefer surgical fs_edit patches when updating existing files.
+4. Run qa_verify at the end and resolve any issues until QA passes cleanly.
+5. Summarize every file you created or modified so I can review and download them in the Artifact Room.`;
+
+    const engine = $('planEngineSelect').value;
+    if (engine === 'claude') {
+      $('claudePromptInput').value = buildPrompt;
+      switchTab('claude');
+      $('claudePromptInput').focus();
+      toast('Plan saved to Artifact Room & loaded into Claude Bridge — click Run Claude Code!');
+    } else {
+      $('promptInput').value = buildPrompt;
+      switchTab('lab');
+      $('promptInput').focus();
+      toast('Plan saved to Artifact Room & loaded into Agent Lab — press Run Harness!');
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '✦ Commit & Start Building →';
+  }
+}
+
+function initPlanningRoom() {
+  if (!$('view-planning')) return;
+  renderPlanChecklist('screens');
+  renderPlanChecklist('features');
+
+  $('planAddScreenBtn').addEventListener('click', () => {
+    const val = $('planAddScreenInput').value.trim();
+    if (!val) return;
+    planState.screens.push({ text: val, checked: true });
+    $('planAddScreenInput').value = '';
+    renderPlanChecklist('screens');
+    renderPlanReadiness();
+  });
+  $('planAddScreenInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('planAddScreenBtn').click();
+    }
+  });
+
+  $('planAddFeatureBtn').addEventListener('click', () => {
+    const val = $('planAddFeatureInput').value.trim();
+    if (!val) return;
+    planState.features.push({ text: val, checked: true });
+    $('planAddFeatureInput').value = '';
+    renderPlanChecklist('features');
+    renderPlanReadiness();
+  });
+  $('planAddFeatureInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('planAddFeatureBtn').click();
+    }
+  });
+
+  $('planAppName').addEventListener('input', (e) => {
+    const slug = slugifyClient(e.target.value);
+    const idSlug = slug.replace(/-/g, '').slice(0, 32);
+    if (!$('planAppId').dataset.edited) {
+      $('planAppId').value = idSlug ? `com.goldenstudio.${idSlug}` : '';
+    }
+    $('planNewPathPreview').textContent = `Destination: projects/${slug || 'my-app'}`;
+    renderPlanReadiness();
+  });
+  $('planAppId').addEventListener('input', (e) => {
+    e.target.dataset.edited = e.target.value.trim() ? '1' : '';
+  });
+  $('planIdeaInput').addEventListener('input', renderPlanReadiness);
+
+  const toggleDestMode = () => {
+    const isNew = $('planDestModeNew').checked;
+    $('planDestNewBox').classList.toggle('hidden', !isNew);
+    $('planDestExistingBox').classList.toggle('hidden', isNew);
+    renderPlanReadiness();
+  };
+  $('planDestModeNew').addEventListener('change', toggleDestMode);
+  $('planDestModeExisting').addEventListener('change', toggleDestMode);
+  $('planExistingSelect').addEventListener('change', renderPlanReadiness);
+  $('planCustomPathInput').addEventListener('input', renderPlanReadiness);
+
+  $('planModelSelect').addEventListener('change', (e) => {
+    state.activeModel = e.target.value;
+    renderModelSelects();
+    renderPlanReadiness();
+  });
+
+  ['planPermRead', 'planPermWrite', 'planPermQa', 'planPermShell', 'planPermOutside'].forEach((id) => {
+    $(id).addEventListener('change', applyPlanningPermsToState);
+  });
+  document.querySelectorAll('.plan-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => applyPermPreset(btn.dataset.permPreset));
+  });
+  $('planOpenPermsBtn').addEventListener('click', openPermsDrawer);
+
+  $('planSyncDraftBtn').addEventListener('click', () => {
+    $('planBlueprintEditor').value = buildPlanMarkdownFromChecklist();
+    toast('Synced blueprint from your checklist');
+  });
+  $('planAiDraftBtn').addEventListener('click', handlePlanAiDraft);
+  $('planSaveArtifactBtn').addEventListener('click', handlePlanSaveToArtifacts);
+  $('planCommitBuildBtn').addEventListener('click', handleCommitAndBuild);
+
+  $('openBlueprintBtn')?.addEventListener('click', () => switchTab('blueprint'));
+  $('studioOpenArtifactsBtn')?.addEventListener('click', () => switchTab('artifacts'));
+}
+
+// ===========================================================================
+// ARTIFACT ROOM — Deliverables, Created Files Browser & Zip / File Downloads
+// ===========================================================================
+const artifactState = {
+  data: null,
+  filter: 'all',
+  search: '',
+  selectedRelPath: '',
+  selectedContent: '',
+  selectedName: '',
+  renderMarkdownMode: true,
+};
+
+function formatFileSize(bytes) {
+  const n = Number(bytes || 0);
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${n} B`;
+}
+
+async function saveDeliverableToArtifactRoom({ workspace, title, filename, category = 'deliverable', content }) {
+  const ws = workspace || ($('workspaceInput').value || state.workspace || '').trim();
+  if (!ws) {
+    toast('Select or create a project workspace first.');
+    return null;
+  }
+  const res = await fetch('/api/studio/artifacts/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspace: ws, title, filename, category, content }),
+  }).then((r) => r.json());
+  if (res.error) {
+    toast(`Save artifact failed: ${res.error}`);
+    return null;
+  }
+  toast(`Saved "${res.artifact.title}" to Artifact Room!`);
+  await refreshArtifactRoom();
+  return res.artifact;
+}
+
+async function refreshArtifactRoom() {
+  if (!$('view-artifacts')) return;
+  const ws = ($('workspaceInput').value || state.workspace || '').trim();
+  if (!ws) return;
+  try {
+    const data = await fetch(`/api/studio/artifacts?workspace=${encodeURIComponent(ws)}`).then((r) => r.json());
+    artifactState.data = data;
+    renderArtifactRoom();
+  } catch (err) {
+    console.error('refreshArtifactRoom error:', err);
+  }
+}
+
+function triggerDownloadUrl(url) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => a.remove(), 500);
+}
+
+function renderArtifactRoom() {
+  const d = artifactState.data;
+  if (!d) return;
+
+  $('artProjectName').textContent = d.projectName || 'Active Workspace';
+  $('artWorkspacePath').textContent = d.workspace || '—';
+  $('artCountsBadge').textContent = `${(d.artifacts || []).length} artifacts · ${(d.files || []).length} files`;
+  $('artDistReadyBadge').classList.toggle('hidden', !d.builds?.hasDist);
+  $('artApkReadyBadge').classList.toggle('hidden', !(d.builds?.apks?.length > 0));
+  $('artDownloadDistBtn').disabled = !d.builds?.hasDist;
+  $('artDownloadArtBtn').disabled = !(d.artifacts?.length > 0);
+
+  const q = artifactState.search.toLowerCase();
+  const filter = artifactState.filter;
+
+  // 1. Saved artifacts (PLAN.md, QA-REPORT.md, AI deliverables)
+  const saved = (d.artifacts || []).filter((a) => {
+    if (filter !== 'all' && filter !== 'artifacts') return false;
+    if (q && !`${a.title} ${a.filename} ${a.category}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  $('artSavedSection').classList.toggle('hidden', filter !== 'all' && filter !== 'artifacts');
+  $('artSavedList').innerHTML = saved.length
+    ? saved
+        .map((a) => {
+          const active = artifactState.selectedRelPath === a.relPath;
+          const badgeCls = a.category === 'plan' ? 'badge-gold' : a.category === 'qa-report' ? 'badge-emerald' : 'badge-cyan';
+          return `
+            <div class="artifact-row ${active ? 'active' : ''}" data-open-rel="${escHtml(a.relPath)}">
+              <div class="artifact-row-main">
+                <div class="artifact-row-title">
+                  <span>${escHtml(a.title)}</span>
+                  <span class="badge ${badgeCls}">${escHtml(a.category)}</span>
+                </div>
+                <div class="artifact-row-sub">${escHtml(a.relPath)} · ${formatFileSize(a.bytes)}</div>
+              </div>
+              <div class="artifact-row-btns">
+                <button type="button" class="mini-btn art-dl-btn" data-dl-rel="${escHtml(a.relPath)}" title="Download file">⬇</button>
+                <button type="button" class="mini-btn art-del-btn" data-del-file="${escHtml(a.filename)}" title="Delete artifact" style="color:#FDA4AF;">✕</button>
+              </div>
+            </div>`;
+        })
+        .join('')
+    : '<div class="empty-mini">No saved plans or deliverables yet. Save one from Planning Room, run QA Gate, or click Save to Artifact Room on any AI reply.</div>';
+
+  // 2. Builds & APKs
+  const apks = d.builds?.apks || [];
+  const buildRows = [];
+  if (d.builds?.hasDist) {
+    buildRows.push(`
+      <div class="artifact-row" id="artQuickDistRow">
+        <div class="artifact-row-main">
+          <div class="artifact-row-title"><span>Production Web Build (dist/)</span><span class="badge badge-emerald">${d.builds.distFiles} files</span></div>
+          <div class="artifact-row-sub">Ready to host on Netlify, Cloudflare Pages, Vercel, or locally</div>
+        </div>
+        <div class="artifact-row-btns">
+          <button type="button" class="mini-btn" id="artQuickDistDl">⬇ dist.zip</button>
+        </div>
+      </div>`);
+  }
+  for (const apk of apks) {
+    buildRows.push(`
+      <div class="artifact-row" data-open-rel="${escHtml(apk.relPath)}">
+        <div class="artifact-row-main">
+          <div class="artifact-row-title"><span>${escHtml(apk.name)}</span><span class="badge badge-cyan">ANDROID APK</span></div>
+          <div class="artifact-row-sub">${escHtml(apk.relPath)} · ${formatFileSize(apk.bytes)}</div>
+        </div>
+        <div class="artifact-row-btns">
+          <button type="button" class="mini-btn art-dl-btn" data-dl-rel="${escHtml(apk.relPath)}">⬇ APK</button>
+        </div>
+      </div>`);
+  }
+  $('artBuildsSection').classList.toggle('hidden', filter !== 'all' && filter !== 'builds');
+  $('artBuildsList').innerHTML = buildRows.length
+    ? buildRows.join('')
+    : '<div class="empty-mini">No web build or Android APK compiled yet. Use Build Web or Sync Android APK in App Studio.</div>';
+
+  // 3. All Created Project Files
+  const files = (d.files || []).filter((f) => {
+    if (filter === 'artifacts' && f.group !== 'artifacts') return false;
+    if (filter === 'ai' && !f.aiTouched) return false;
+    if (filter === 'source' && f.group !== 'source') return false;
+    if (filter === 'builds' && f.group !== 'web-build' && !f.name.toLowerCase().endsWith('.apk')) return false;
+    if (q && !f.relPath.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  $('artFilesList').innerHTML = files.length
+    ? files
+        .slice(0, 150)
+        .map((f) => {
+          const active = artifactState.selectedRelPath === f.relPath;
+          return `
+            <div class="artifact-row ${active ? 'active' : ''}" data-open-rel="${escHtml(f.relPath)}">
+              <div class="artifact-row-main">
+                <div class="artifact-row-title">
+                  <span>${escHtml(f.name)}</span>
+                  ${f.aiTouched ? '<span class="badge badge-gold">AI</span>' : ''}
+                </div>
+                <div class="artifact-row-sub">${escHtml(f.relPath)} · ${formatFileSize(f.bytes)}</div>
+              </div>
+              <div class="artifact-row-btns">
+                <button type="button" class="mini-btn art-dl-btn" data-dl-rel="${escHtml(f.relPath)}" title="Download file">⬇</button>
+              </div>
+            </div>`;
+        })
+        .join('')
+    : '<div class="empty-mini">No matching project files.</div>';
+
+  // Bind row clicks & downloads
+  const scopeEl = $('view-artifacts');
+  scopeEl.querySelectorAll('[data-open-rel]').forEach((row) => {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      openArtifactFilePreview(row.dataset.openRel);
+    });
+  });
+  scopeEl.querySelectorAll('.art-dl-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const ws = d.workspace;
+      triggerDownloadUrl(`/api/studio/artifacts/file?workspace=${encodeURIComponent(ws)}&relPath=${encodeURIComponent(btn.dataset.dlRel)}&download=1`);
+    });
+  });
+  scopeEl.querySelectorAll('.art-del-btn').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const res = await fetch('/api/studio/artifacts/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspace: d.workspace, filename: btn.dataset.delFile }),
+      }).then((r) => r.json());
+      if (res.error) toast(res.error);
+      else {
+        toast(`Deleted ${btn.dataset.delFile}`);
+        refreshArtifactRoom();
+      }
+    });
+  });
+  $('artQuickDistDl')?.addEventListener('click', () => {
+    triggerDownloadUrl(`/api/studio/artifacts/download-zip?workspace=${encodeURIComponent(d.workspace)}&scope=dist`);
+  });
+}
+
+async function openArtifactFilePreview(relPath) {
+  const ws = artifactState.data?.workspace || ($('workspaceInput').value || state.workspace || '').trim();
+  if (!ws || !relPath) return;
+
+  artifactState.selectedRelPath = relPath;
+  renderArtifactRoom();
+  $('artViewerTitle').textContent = relPath;
+  $('artViewerMeta').textContent = 'Loading file…';
+
+  try {
+    const res = await fetch(
+      `/api/studio/artifacts/file?workspace=${encodeURIComponent(ws)}&relPath=${encodeURIComponent(relPath)}`
+    ).then((r) => r.json());
+    if (res.error) throw new Error(res.error);
+
+    artifactState.selectedContent = res.content || '';
+    artifactState.selectedName = res.name || relPath;
+    const isMd = /\.md$/i.test(res.name || '');
+    artifactState.renderMarkdownMode = isMd;
+
+    $('artViewerTitle').textContent = res.name;
+    $('artViewerMeta').textContent = `${res.relPath} · ${formatFileSize(res.bytes)} · updated ${(res.updatedAt || '').slice(0, 19).replace('T', ' ')}`;
+    $('artToggleRenderBtn').classList.toggle('hidden', !isMd);
+    $('artCopyFileBtn').classList.toggle('hidden', Boolean(res.isBinary));
+    $('artDownloadSingleBtn').classList.remove('hidden');
+
+    renderArtifactViewerContent();
+  } catch (err) {
+    $('artViewerMeta').textContent = `Error: ${err.message}`;
+    $('artViewerBody').innerHTML = `<div class="notice-bar">${escHtml(err.message)}</div>`;
+  }
+}
+
+function renderArtifactViewerContent() {
+  const body = $('artViewerBody');
+  if (artifactState.renderMarkdownMode) {
+    body.innerHTML = `<div class="artifact-md-view">${renderMarkdown(artifactState.selectedContent)}</div>`;
+  } else {
+    const pre = document.createElement('pre');
+    pre.className = 'artifact-code-view';
+    pre.textContent = artifactState.selectedContent;
+    body.innerHTML = '';
+    body.appendChild(pre);
+  }
+}
+
+function initArtifactRoom() {
+  if (!$('view-artifacts')) return;
+
+  $('artRefreshBtn').addEventListener('click', () => {
+    refreshArtifactRoom();
+    toast('Refreshed Artifact Room');
+  });
+
+  document.querySelectorAll('#artFilterChips .chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#artFilterChips .chip').forEach((c) => c.classList.remove('active'));
+      chip.classList.add('active');
+      artifactState.filter = chip.dataset.artFilter;
+      renderArtifactRoom();
+    });
+  });
+
+  $('artSearchInput').addEventListener('input', (e) => {
+    artifactState.search = e.target.value.trim();
+    renderArtifactRoom();
+  });
+
+  $('artDownloadFullBtn').addEventListener('click', () => {
+    const ws = artifactState.data?.workspace || ($('workspaceInput').value || state.workspace || '').trim();
+    if (!ws) return toast('Select or create a project first.');
+    toast('Packaging complete app + all created files into .zip…');
+    triggerDownloadUrl(`/api/studio/artifacts/download-zip?workspace=${encodeURIComponent(ws)}&scope=full`);
+  });
+
+  $('artDownloadDistBtn').addEventListener('click', () => {
+    const ws = artifactState.data?.workspace || ($('workspaceInput').value || state.workspace || '').trim();
+    if (!ws) return toast('Select a project first.');
+    triggerDownloadUrl(`/api/studio/artifacts/download-zip?workspace=${encodeURIComponent(ws)}&scope=dist`);
+  });
+
+  $('artDownloadArtBtn').addEventListener('click', () => {
+    const ws = artifactState.data?.workspace || ($('workspaceInput').value || state.workspace || '').trim();
+    if (!ws) return toast('Select a project first.');
+    triggerDownloadUrl(`/api/studio/artifacts/download-zip?workspace=${encodeURIComponent(ws)}&scope=artifacts`);
+  });
+
+  $('artDownloadSingleBtn').addEventListener('click', () => {
+    const ws = artifactState.data?.workspace || ($('workspaceInput').value || state.workspace || '').trim();
+    if (!ws || !artifactState.selectedRelPath) return;
+    triggerDownloadUrl(
+      `/api/studio/artifacts/file?workspace=${encodeURIComponent(ws)}&relPath=${encodeURIComponent(artifactState.selectedRelPath)}&download=1`
+    );
+  });
+
+  $('artCopyFileBtn').addEventListener('click', async () => {
+    await navigator.clipboard.writeText(artifactState.selectedContent || '');
+    toast(`Copied ${artifactState.selectedName} to clipboard`);
+  });
+
+  $('artToggleRenderBtn').addEventListener('click', () => {
+    artifactState.renderMarkdownMode = !artifactState.renderMarkdownMode;
+    renderArtifactViewerContent();
+  });
+
+  $('artNewNoteBtn').addEventListener('click', async () => {
+    const title = window.prompt('Title for your Artifact Room note or deliverable (e.g. Design Notes):');
+    if (!title || !title.trim()) return;
+    const content = window.prompt('Paste or type the note / spec / text to save:');
+    if (content === null) return;
+    const saved = await saveDeliverableToArtifactRoom({
+      title: title.trim(),
+      category: 'note',
+      content: `# ${title.trim()}\n\n${content}\n`,
+    });
+    if (saved) openArtifactFilePreview(saved.relPath);
+  });
+}
+
+init();
