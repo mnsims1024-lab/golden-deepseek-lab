@@ -13,7 +13,8 @@ A standalone, local-first AI App Builder Studio combining the best of **DeepSeek
 ### 2. Upgraded DeepSeek Agent Lab
 - **9 Modular Harness Plugins:** `fs_list`, `fs_read`, `fs_search`, `fs_edit` (surgical patching without overwriting entire files), `fs_write`, `qa_verify`, `shell_exec`, `ollama_inspect`, and `claude_delegate`.
 - **Automatic Studio Rulebook Injection:** Reads `<workspace>/AGENTS.md` (or `CLAUDE.md` / `.clinerules`) at Turn 0, layered cleanly after your Permissions Drawer rules and alongside the built-in `golden-studio-craft` skill.
-- **Live X-Ray & Append-Only JSONL Trajectories:** Inspect `<think>` reasoning streams, raw Ollama HTTP payloads, tok/s telemetry, and fork/replay sessions.
+- **Built for Long Multi-Step Runs:** Batched streaming paints, collapsible tool-call cards (auto-collapsing completed read-only tools), compact X-Ray wire/tool previews so 30+ tool-call sessions stay responsive, and configurable context windows up to `256K` (`64K` default for Ollama Cloud models).
+- **Live X-Ray & Append-Only JSONL Trajectories:** Inspect `<think>` reasoning streams, compact Ollama HTTP wire summaries, tok/s telemetry, and fork/replay sessions.
 
 ### 3. Brain Puller + Claude Code × Ollama Bridge + Skills Hub
 - **Ollama & Ollama Cloud Ready:** Works with local models (`deepseek-r1`, `qwen3-coder`, `deepseek-coder-v2`) and Ollama Cloud frontier tags (`gpt-oss:120b-cloud`, `deepseek-v4.1-flash:cloud`) through your local Ollama endpoint (`127.0.0.1:11434`).
