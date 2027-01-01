@@ -1183,7 +1183,7 @@ server.listen(0, '127.0.0.1', () => {
 });
 `;
 
-  const openAppBat = `@echo off\r\ntitle ${safeTitle}\r\ncd /d "%~dp0"\r\nnode open-app.mjs\r\nif errorlevel 1 (\r\n  echo.\r\n  echo Could not launch. Make sure Node.js is installed: https://nodejs.org/\r\n  pause\r\n)\r\n`;
+  const openAppBat = `@echo off\r\ntitle ${safeTitle}\r\ncd /d "%~dp0"\r\nif not exist "open-app.mjs" (\r\n  echo.\r\n  echo  ============================================================\r\n  echo   PLEASE UNZIP / EXTRACT THIS FOLDER FIRST!\r\n  echo  ============================================================\r\n  echo   It looks like "Open App.bat" was opened directly inside a .zip file.\r\n  echo   Right-click the .zip file, click "Extract All...", open the new\r\n  echo   unzipped folder, and then double-click "Open App.bat".\r\n  echo.\r\n  pause\r\n  exit /b 1\r\n)\r\nnode open-app.mjs\r\nif errorlevel 1 (\r\n  echo.\r\n  echo Could not launch. Make sure Node.js is installed: https://nodejs.org/\r\n  pause\r\n)\r\n`;
 
   const howToTxt = `HOW TO OPEN ${safeTitle.toUpperCase()}\r\n========================================\r\n\r\n1. Unzip (Extract All) this folder first.\r\n2. On Windows: double-click "Open App.bat" to launch the app in your browser.\r\n   On Mac/Linux: run "node open-app.mjs" in Terminal.\r\n\r\nIMPORTANT: Do NOT double-click "index.html" directly.\r\nModern web apps use ES modules, which Chrome/Edge block over file:// URLs.\r\n"Open App.bat" runs a tiny local server on 127.0.0.1 automatically (zero installs needed).\r\n`;
 
