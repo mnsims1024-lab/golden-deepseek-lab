@@ -86,7 +86,7 @@ ollama pull deepseek-v4.1-flash:cloud
 1. **Plan & Prep in the Planning Room:** Describe what you want, verify your screens & features checklists, pick where to build (New Golden App or Existing Folder), lock in your tools, skills, and permissions, and click **Commit & Start Building →**.
 2. **Build in Agent Lab or Claude Bridge:** Your finalized `PLAN.md` is saved to the Artifact Room and handed straight to your chosen builder with `AGENTS.md` and active skills loaded automatically.
 3. **Preview & Verify in App Studio:** Click **Install Deps** and **Start Preview** to inspect Android Phone & Desktop side-by-side, then click **Run QA Gate** (auto-saves `QA-REPORT.md` to the Artifact Room).
-4. **Download & Ship from the Artifact Room:** Inspect every created file, plan, QA report, web build (`dist/`), or Android `.apk`—and click **Download Complete App + All Files (`.zip`)** to save everything cleanly to your computer.
+4. **Download & Ship from the Artifact Room:** Inspect every created file, plan, QA report, web build (`dist/`), or Android `.apk`—and click **Download Complete App + All Files (`.zip`)** or **Web Build Only (`dist.zip`)**. Both `.zip` downloads automatically bundle a zero-install **`Open App.bat`** (`open-app.mjs`) launcher so you can unzip and double-click **`Open App.bat`** to run your finished app immediately!
 
 ---
 

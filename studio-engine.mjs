@@ -1058,9 +1058,9 @@ function writeZipArchive(outFile, fileEntries) {
   const centralParts = [];
   let offset = 0;
 
-  for (const { relPath, fullPath } of fileEntries) {
-    const nameBuf = Buffer.from(relPath.replace(/\\/g, '/'), 'utf8');
-    const raw = fs.readFileSync(fullPath);
+  for (const entry of fileEntries) {
+    const nameBuf = Buffer.from(entry.relPath.replace(/\\/g, '/'), 'utf8');
+    const raw = Buffer.isBuffer(entry.buffer) ? entry.buffer : fs.readFileSync(entry.fullPath);
     const crc = crc32Buf(raw);
     const compressed = zlib.deflateRawSync(raw, { level: 6 });
 
@@ -1116,6 +1116,84 @@ function writeZipArchive(outFile, fileEntries) {
   fs.writeFileSync(outFile, Buffer.concat([...localParts, centralBuf, eocd]));
 }
 
+function buildPortableLauncherFiles(appTitle, serveSubdir) {
+  const safeTitle = String(appTitle || 'Golden Studio App').replace(/[\r\n"&|<>^]/g, '');
+  const subdirLiteral = JSON.stringify(serveSubdir || '.');
+
+  const openAppMjs = `import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { exec } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const candidate = path.resolve(__dirname, ${subdirLiteral});
+const rootDir = fs.existsSync(path.join(candidate, 'index.html')) ? candidate : __dirname;
+
+if (!fs.existsSync(path.join(rootDir, 'index.html'))) {
+  console.error('Could not find built index.html. Run "npm install" then "npm run build" first.');
+  process.exit(1);
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+};
+
+const server = http.createServer((req, res) => {
+  const cleanUrl = (req.url || '/').split('?')[0];
+  let rel = cleanUrl === '/' ? 'index.html' : cleanUrl.replace(/^\\/+/, '');
+  let full = path.resolve(rootDir, rel);
+  if (!full.startsWith(rootDir) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
+    full = path.join(rootDir, 'index.html');
+  }
+  const ext = path.extname(full).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Cache-Control': 'no-store',
+  });
+  fs.createReadStream(full).pipe(res);
+});
+
+server.listen(0, '127.0.0.1', () => {
+  const { port } = server.address();
+  const url = \`http://127.0.0.1:\${port}\`;
+  console.log('');
+  console.log('  ${safeTitle} is running at: ' + url);
+  console.log('  Keep this window open while using the app. Close it when finished.');
+  console.log('');
+  const cmd =
+    process.platform === 'win32'
+      ? \`start "" "\${url}"\`
+      : process.platform === 'darwin'
+        ? \`open "\${url}"\`
+        : \`xdg-open "\${url}"\`;
+  exec(cmd);
+});
+`;
+
+  const openAppBat = `@echo off\r\ntitle ${safeTitle}\r\ncd /d "%~dp0"\r\nnode open-app.mjs\r\nif errorlevel 1 (\r\n  echo.\r\n  echo Could not launch. Make sure Node.js is installed: https://nodejs.org/\r\n  pause\r\n)\r\n`;
+
+  const howToTxt = `HOW TO OPEN ${safeTitle.toUpperCase()}\r\n========================================\r\n\r\n1. Unzip (Extract All) this folder first.\r\n2. On Windows: double-click "Open App.bat" to launch the app in your browser.\r\n   On Mac/Linux: run "node open-app.mjs" in Terminal.\r\n\r\nIMPORTANT: Do NOT double-click "index.html" directly.\r\nModern web apps use ES modules, which Chrome/Edge block over file:// URLs.\r\n"Open App.bat" runs a tiny local server on 127.0.0.1 automatically (zero installs needed).\r\n`;
+
+  return [
+    { relPath: 'Open App.bat', buffer: Buffer.from(openAppBat, 'utf8') },
+    { relPath: 'open-app.mjs', buffer: Buffer.from(openAppMjs, 'utf8') },
+    { relPath: 'HOW-TO-OPEN.txt', buffer: Buffer.from(howToTxt, 'utf8') },
+  ];
+}
+
 export function buildProjectZip(workspace, scope = 'full') {
   const ws = path.resolve(workspace || '');
   const info = inspectWorkspaceInfo(ws);
@@ -1139,6 +1217,7 @@ export function buildProjectZip(workspace, scope = 'full') {
 
   const skipDirs = new Set(['node_modules', '.git', '.gradle', '.idea']);
   const fileEntries = [];
+  const existingRel = new Set();
   const walk = (dir) => {
     let entries;
     try {
@@ -1153,11 +1232,24 @@ export function buildProjectZip(workspace, scope = 'full') {
         if (!skipDirs.has(entry.name)) walk(full);
       } else if (entry.isFile()) {
         const rel = path.relative(baseDir, full).replace(/\\/g, '/');
-        if (rel) fileEntries.push({ relPath: rel, fullPath: full });
+        if (rel) {
+          fileEntries.push({ relPath: rel, fullPath: full });
+          existingRel.add(rel.toLowerCase());
+        }
       }
     }
   };
   walk(baseDir);
+
+  // Inject portable 1-click Open App.bat + open-app.mjs launcher so unzipped apps run immediately on double-click
+  if (scope === 'dist' || (scope === 'full' && fs.existsSync(path.join(ws, 'dist', 'index.html')))) {
+    const launchers = buildPortableLauncherFiles(info.name || safeProject, scope === 'dist' ? '.' : 'dist');
+    for (const lf of launchers) {
+      if (!existingRel.has(lf.relPath.toLowerCase())) {
+        fileEntries.unshift(lf);
+      }
+    }
+  }
 
   if (!fileEntries.length) throw new Error('No files found to archive.');
   writeZipArchive(tempZip, fileEntries);
