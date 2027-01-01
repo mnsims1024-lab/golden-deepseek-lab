@@ -137,7 +137,38 @@ addCheck(
   'warning'
 );
 
-// 5. Capacitor readiness check
+// 5. Local import integrity check (catches missing files before build)
+const missingImports = [];
+const extsToTry = ['', '.ts', '.tsx', '.js', '.jsx', '.css', '.json', '/index.ts', '/index.tsx', '/index.js'];
+for (const file of walk(srcDir).filter((f) => /\.(ts|tsx|js|jsx)$/.test(f))) {
+  const rel = path.relative(root, file).replace(/\\/g, '/');
+  const content = fs.readFileSync(file, 'utf8');
+  const re = /(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"]((?:\.\.?\/|@\/)[^'"]+)['"]/g;
+  for (const m of content.matchAll(re)) {
+    const spec = m[1];
+    const base = spec.startsWith('@/')
+      ? path.join(srcDir, spec.slice(2))
+      : path.resolve(path.dirname(file), spec);
+    const exists = extsToTry.some((ext) => {
+      const candidate = base + ext;
+      return fs.existsSync(candidate) && fs.statSync(candidate).isFile();
+    });
+    if (!exists) {
+      missingImports.push(`${rel} imports missing "${spec}"`);
+    }
+  }
+}
+addCheck(
+  'local-imports',
+  'All Local Imports Resolve to Existing Files',
+  missingImports.length === 0,
+  missingImports.length === 0
+    ? 'Every local ./ and @/ import resolves to an existing file.'
+    : missingImports.slice(0, 8).join('; '),
+  'error'
+);
+
+// 6. Capacitor readiness check
 const capPath = path.join(root, 'capacitor.config.ts');
 addCheck(
   'capacitor-ready',

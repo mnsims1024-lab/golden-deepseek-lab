@@ -40,6 +40,7 @@ const state = {
   customRules: DEFAULT_CUSTOM_RULES,
   workspace: '',
   workspaceInfo: null,
+  sessionWorkspace: '',
   studioProjects: [],
   studioToolchains: null,
   preview: { running: false, url: '', port: null, workspace: '', logs: [] },
@@ -313,12 +314,21 @@ async function refreshWorkspaceInfo() {
 }
 
 function setActiveWorkspace(wsPath, announce = true) {
+  const prevNorm = String(state.workspace || '').toLowerCase();
+  const nextNorm = String(wsPath || '').toLowerCase();
+  const sessionNorm = String(state.sessionWorkspace || '').toLowerCase();
   state.workspace = wsPath;
   $('workspaceInput').value = wsPath;
+
+  // Prevent cross-project contamination: switching to a different project always starts a fresh chat session
+  if (nextNorm && nextNorm !== prevNorm && (state.messages.length > 0 || (sessionNorm && sessionNorm !== nextNorm))) {
+    resetSession(true);
+  }
+
   renderStudioProjects();
   refreshWorkspaceInfo();
   refreshArtifactRoom();
-  if (announce) toast(`Active workspace set to ${wsPath.split(/[\\/]/).pop()}`);
+  if (announce) toast(`Active workspace set to ${wsPath.split(/[\\/]/).pop()} (fresh isolated session)`);
 }
 
 function renderToolchainsMeta() {
@@ -784,7 +794,7 @@ async function loadSessions() {
       <div class="session-item ${s.id === state.sessionId ? 'active' : ''}" data-sid="${escHtml(s.id)}">
         <div class="session-title">${escHtml(s.title)}</div>
         <div class="session-sub">
-          <span>${escHtml(s.model || 'local')}</span>
+          <span>${s.workspaceName ? `📁 ${escHtml(s.workspaceName)} · ` : ''}${escHtml(s.model || 'local')}</span>
           <span>${s.turns}t · ${s.toolCalls} tools</span>
         </div>
       </div>`
@@ -804,6 +814,17 @@ async function replaySession(sessionId) {
   $('sessionBadge').textContent = `Session: ${sessionId}`;
   $('chatStream').innerHTML = '';
 
+  // Restore the session's matching workspace so replaying Project A never edits Project B
+  const lastUserEv = [...state.traceEvents].reverse().find((e) => e.type === 'user_message' && e.workspace);
+  if (lastUserEv?.workspace) {
+    state.sessionWorkspace = lastUserEv.workspace;
+    state.workspace = lastUserEv.workspace;
+    $('workspaceInput').value = lastUserEv.workspace;
+    renderStudioProjects();
+    refreshWorkspaceInfo();
+    refreshArtifactRoom();
+  }
+
   let currentAssistantEl = null;
 
   for (const ev of state.traceEvents) {
@@ -816,11 +837,12 @@ async function replaySession(sessionId) {
       currentAssistantEl = createAssistantBubble(ev.model);
       if (ev.thinking) {
         const tc = ensureThinkCard(currentAssistantEl, false);
+        tc.open = false;
         tc.querySelector('.think-body').textContent = ev.thinking;
         tc.querySelector('.think-count').textContent = `${ev.thinking.length} chars`;
       }
       if (ev.content) currentAssistantEl.querySelector('.msg-content').innerHTML = renderMarkdown(ev.content);
-      if (ev.metrics) renderTurnFooter(currentAssistantEl, ev.metrics);
+      if (ev.metrics) renderTurnFooter(currentAssistantEl, ev.metrics, ev.content || '');
     } else if (ev.type === 'tool_call') {
       if (!currentAssistantEl) currentAssistantEl = createAssistantBubble(state.activeModel);
       appendToolCard(currentAssistantEl, ev.name, ev.args, null);
@@ -829,24 +851,34 @@ async function replaySession(sessionId) {
     }
   }
 
+  // Keep only recent turns in memory for follow-up calls so old trajectories don't overflow context
+  if (state.messages.length > 10) {
+    state.messages = state.messages.slice(-10);
+  }
+
   renderTraceLog();
   loadSessions();
-  toast(`Replayed trajectory ${sessionId}`);
+  toast(`Replayed ${sessionId}${lastUserEv?.workspace ? ` (${lastUserEv.workspace.split(/[\\/]/).pop()})` : ''}`);
 }
 
-function resetSession() {
+function resetSession(silent = false) {
   state.sessionId = null;
+  state.sessionWorkspace = state.workspace || '';
   state.messages = [];
   state.traceEvents = [];
-  $('sessionBadge').textContent = 'Session: new';
-  $('liveMetricsSummary').textContent = '';
-  $('traceLogList').innerHTML = '<div class="empty-mini">Events appear here in real time.</div>';
+  state.pluginCallCounts = {};
+  renderPlugins();
+  if ($('sessionBadge')) $('sessionBadge').textContent = 'Session: new';
+  if ($('liveMetricsSummary')) $('liveMetricsSummary').textContent = '';
+  if ($('traceLogList')) $('traceLogList').innerHTML = '<div class="empty-mini">Events appear here in real time.</div>';
   setPipelineStage(null);
   const stream = $('chatStream');
-  stream.innerHTML = '';
-  stream.appendChild(heroEmptyClone.cloneNode(true));
-  bindStarterCards();
-  loadSessions();
+  if (stream && heroEmptyClone) {
+    stream.innerHTML = '';
+    stream.appendChild(heroEmptyClone.cloneNode(true));
+    bindStarterCards();
+  }
+  if (!silent) loadSessions();
 }
 
 // ---------------------------------------------------------------------------
@@ -1061,6 +1093,12 @@ async function runHarnessPrompt(promptText) {
   if (state.abortController) return;
 
   const ws = $('workspaceInput').value.trim();
+  // Never reuse messages from a different workspace
+  if (ws && state.sessionWorkspace && state.sessionWorkspace.toLowerCase() !== ws.toLowerCase()) {
+    resetSession(true);
+  }
+  state.sessionWorkspace = ws;
+
   let readyAttachments = [];
   if (state.labAttachments.length > 0) {
     try {
@@ -2043,9 +2081,14 @@ function init() {
   });
   $('jumpToStudioBtn').addEventListener('click', () => switchTab('studio'));
   $('workspaceInput').addEventListener('change', (e) => {
-    state.workspace = e.target.value.trim();
-    refreshWorkspaceInfo();
-    renderStudioProjects();
+    const nextWs = e.target.value.trim();
+    if (nextWs && nextWs.toLowerCase() !== String(state.workspace || '').toLowerCase()) {
+      setActiveWorkspace(nextWs, true);
+    } else {
+      state.workspace = nextWs;
+      refreshWorkspaceInfo();
+      renderStudioProjects();
+    }
   });
 
   // X-Ray tabs
@@ -2565,10 +2608,21 @@ async function handlePlanSaveToArtifacts() {
 async function handleCommitAndBuild() {
   const btn = $('planCommitBuildBtn');
   btn.disabled = true;
-  btn.textContent = 'Preparing Build…';
+  btn.textContent = 'Preparing Workspace…';
   try {
     const saved = await handlePlanSaveToArtifacts();
     if (!saved) return;
+
+    // Always start a clean, isolated session so previous projects NEVER bleed into this build
+    resetSession(true);
+
+    // Check if dependencies (node_modules) are installed; auto-install on new projects so tsc/build/qa_verify work immediately
+    const wsInfo = await fetch(`/api/studio/workspace-info?workspace=${encodeURIComponent(saved.ws)}`).then((r) => r.json()).catch(() => null);
+    if (wsInfo?.hasPackageJson && !wsInfo.hasNodeModules) {
+      btn.textContent = 'Installing Dependencies (npm install)…';
+      toast('Installing project dependencies so TypeScript, Vite build, and QA Gate work cleanly…');
+      await runStudioAction('install');
+    }
 
     const chosenModel = $('planModelSelect').value || state.activeModel;
     if (chosenModel) {
@@ -2577,18 +2631,21 @@ async function handleCommitAndBuild() {
       renderModelSelects();
     }
 
-    const buildPrompt = `We have completed our Planning Room checklist and saved the finalized blueprint to artifacts/PLAN.md.
+    const projectName = wsInfo?.name || saved.ws.split(/[\\/]/).pop();
+    const buildPrompt = `We are building ONLY the active project "${projectName}" (workspace: ${saved.ws}).
+Our Planning Room blueprint is saved at artifacts/PLAN.md.
 
-FOLLOW THIS APPROVED BLUEPRINT FROM START TO FINISH:
+APPROVED BLUEPRINT:
 
 ${saved.blueprint}
 
-EXECUTION INSTRUCTIONS:
-1. Inspect AGENTS.md and src/App.tsx first.
-2. Implement all screens, features, and states cleanly using src/components/ui/* primitives, AppShell, Sheet, lucide-react icons, and src/styles/theme.css tokens.
-3. Prefer surgical fs_edit patches when updating existing files.
-4. Run qa_verify at the end and resolve any issues until QA passes cleanly.
-5. Summarize every file you created or modified so I can review and download them in the Artifact Room.`;
+STRICT EXECUTION RULES:
+1. Inspect AGENTS.md and src/App.tsx first. Ignore any unrelated concepts outside this blueprint.
+2. Create EVERY imported component/file BEFORE importing it so there are zero missing-file errors.
+3. Reuse src/components/ui/* primitives, AppShell, Sheet, lucide-react icons, and src/styles/theme.css tokens.
+4. Prefer fs_edit for small updates to existing files, and fs_write for new files.
+5. Before finishing, run qa_verify (which verifies local imports, strict TypeScript, Vite build, and Golden Studio checks) and fix EVERY error until qa_verify returns ok: true.
+6. Summarize every file created or modified so I can review and download them in the Artifact Room.`;
 
     const engine = $('planEngineSelect').value;
     if (engine === 'claude') {
@@ -2599,7 +2656,7 @@ EXECUTION INSTRUCTIONS:
       $('claudePromptInput').value = buildPrompt;
       switchTab('claude');
       $('claudePromptInput').focus();
-      toast('Plan & uploads saved to Artifact Room and loaded into Claude Bridge!');
+      toast('Clean workspace ready & blueprint loaded into Claude Bridge — click Run Claude Code!');
     } else {
       if (saved.uploaded?.length) {
         state.labAttachments = [...saved.uploaded];
@@ -2608,7 +2665,7 @@ EXECUTION INSTRUCTIONS:
       $('promptInput').value = buildPrompt;
       switchTab('lab');
       $('promptInput').focus();
-      toast('Plan & uploads saved to Artifact Room and loaded into Agent Lab — press Run Harness!');
+      toast('Clean isolated session & deps ready — press Run Harness to build!');
     }
   } finally {
     btn.disabled = false;

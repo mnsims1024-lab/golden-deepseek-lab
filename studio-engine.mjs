@@ -448,15 +448,30 @@ function runCommandCapture(cmd, args, cwd, timeoutMs = 180000) {
   });
 }
 
-export async function runStudioQa(workspace, { runBuild = true } = {}) {
+export async function runStudioQa(workspace, { runBuild = true, autoInstall = false } = {}) {
   const ws = path.resolve(workspace || '');
-  const info = inspectWorkspaceInfo(ws);
+  let info = inspectWorkspaceInfo(ws);
   if (!info.exists) {
     return { ok: false, score: 0, error: `Workspace not found: ${ws}`, checks: [] };
   }
 
   const checks = [];
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+
+  // Auto-install dependencies if requested and missing so tsc & vite build genuinely run
+  if (autoInstall && info.hasPackageJson && !info.hasNodeModules) {
+    const inst = await runCommandCapture(npmCmd, ['install'], ws, 180000);
+    info = inspectWorkspaceInfo(ws);
+    if (inst.exitCode !== 0) {
+      checks.push({
+        id: 'npm-install',
+        title: 'Dependency Install (npm install)',
+        passed: false,
+        detail: (inst.stderr || inst.stdout || 'npm install failed').slice(0, 500),
+        severity: 'error',
+      });
+    }
+  }
 
   // 1. Static Golden Studio QA script
   if (info.hasQaScript) {
@@ -483,7 +498,45 @@ export async function runStudioQa(workspace, { runBuild = true } = {}) {
     });
   }
 
-  // 2. TypeScript & Production Build (when node_modules exists)
+  // 1b. Always verify local relative & @/ imports resolve to real files (catches missing files even on older projects)
+  const srcRoot = path.join(ws, 'src');
+  if (fs.existsSync(srcRoot) && !checks.some((c) => c.id === 'local-imports')) {
+    const missingImports = [];
+    const extsToTry = ['', '.ts', '.tsx', '.js', '.jsx', '.css', '.json', '/index.ts', '/index.tsx', '/index.js'];
+    const walkSrc = (d) => {
+      for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
+        const full = path.join(d, entry.name);
+        if (entry.isDirectory()) walkSrc(full);
+        else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) {
+          const rel = path.relative(ws, full).replace(/\\/g, '/');
+          const content = fs.readFileSync(full, 'utf8');
+          const re = /(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"]((?:\.\.?\/|@\/)[^'"]+)['"]/g;
+          for (const m of content.matchAll(re)) {
+            const spec = m[1];
+            const base = spec.startsWith('@/') ? path.join(srcRoot, spec.slice(2)) : path.resolve(path.dirname(full), spec);
+            const exists = extsToTry.some((ext) => {
+              const cand = base + ext;
+              return fs.existsSync(cand) && fs.statSync(cand).isFile();
+            });
+            if (!exists) missingImports.push(`${rel} -> missing "${spec}"`);
+          }
+        }
+      }
+    };
+    try { walkSrc(srcRoot); } catch {}
+    checks.push({
+      id: 'local-imports',
+      title: 'All Local Imports Resolve to Existing Files',
+      passed: missingImports.length === 0,
+      detail:
+        missingImports.length === 0
+          ? 'Every local ./ and @/ import resolves to an existing file.'
+          : missingImports.slice(0, 8).join('; '),
+      severity: 'error',
+    });
+  }
+
+  // 2. TypeScript & Production Build (REQUIRED for ok: true!)
   let typecheckOutput = '';
   let buildOutput = '';
 
@@ -492,8 +545,8 @@ export async function runStudioQa(workspace, { runBuild = true } = {}) {
       id: 'dependencies',
       title: 'Installed Dependencies (node_modules)',
       passed: false,
-      detail: 'Run "Install Deps (npm install)" before running TypeScript and production build verification.',
-      severity: 'warning',
+      detail: 'node_modules is missing — run "Install Deps (npm install)" (or call qa_verify with autoInstall: true) so TypeScript and Vite build can verify the app.',
+      severity: 'error',
     });
   } else if (info.hasPackageJson && info.hasNodeModules) {
     const tc = await runCommandCapture(npmCmd, ['run', 'typecheck'], ws, 90000);

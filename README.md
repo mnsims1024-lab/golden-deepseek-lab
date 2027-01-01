@@ -96,14 +96,18 @@ ollama pull deepseek-v4.1-flash:cloud
 - **Stack:** React 19 + Vite 6 + strict TypeScript + Tailwind CSS v4 + TanStack Query + Zod + Lucide Icons + Capacitor 7.
 - **Locked Accessible UI Kit:** `Button` (`min-h-12` 48px touch targets), `Card`, `Input`, `Badge`, `Sheet` (auto bottom-sheet on phones, centered modal on desktop), `Switch`, `Skeleton`, `AppShell`, `LoadingState`, `EmptyState`, and `ErrorBoundary`.
 - **Synced AI Rulebooks:** Every new project includes `AGENTS.md`, `CLAUDE.md`, and `.clinerules` so DeepSeek Harness, Claude Code, and VS Code/Cline all obey the exact same standards.
-- **Automated QA Script (`scripts/studio-qa.mjs`):** Checks required files, safe-area viewport meta, accessible UI primitive usage, 8px spacing grid compliance, image `alt` attributes, 48px touch targets, Capacitor readiness, strict TypeScript, and Vite production build.
+- **Automated QA Script (`scripts/studio-qa.mjs`) & Strict QA Gate:** Checks required files, safe-area viewport meta, accessible UI primitive usage, 8px spacing grid compliance, image `alt` attributes, 48px touch targets, **local `./` & `@/` import file-existence resolution**, Capacitor readiness, installed dependencies, strict TypeScript (`tsc --noEmit`), and Vite production build (`npm run build`)—never falsely passing if dependencies are missing or files don't exist.
 
 ### Upgraded DeepSeek Agent Lab
 - **10 Modular Harness Plugins:** `fs_list`, `fs_read`, `fs_search`, `skill_read_ref` (on-demand reference doc reader for installed skills), `fs_edit` (surgical patching without overwriting entire files), `fs_write`, `qa_verify`, `shell_exec`, `ollama_inspect`, and `claude_delegate`.
 - **2 Pre-Installed Studio Skills:**
   - `golden-studio-craft` — flagship UI/UX, accessibility, responsive layout, and QA engineering standards.
   - `cline-sdk` — official **Cline SDK v0.2.0** skill + 16 bundled reference guides (`Agent`, `ClineCore`, tools, plugins, events, providers, multi-agent teams, scheduling, production, and `ARCHITECTURE.md`) readable on demand via `skill_read_ref`.
-- **Built for Long Multi-Step Runs:** Batched streaming paints, auto-collapsing read-only tool cards, compact X-Ray wire/tool previews so 30+ tool-call sessions stay fast and responsive, and configurable context windows up to `256K` (`64K` default).
+- **Built for Reliable Multi-Step Builds:**
+  - **Strict Per-Project Session Isolation:** Switching projects or committing a new plan automatically starts a clean isolated session (and replaying an old session restores its matching workspace) so earlier projects never bleed into new builds.
+  - **Rolling Context Guard:** Automatically compacts older tool outputs inside long loops so `promptTokens` stays safely within your `num_ctx` window and never evicts your system prompt, `AGENTS.md`, or `PLAN.md`.
+  - **Hardened Ollama Tool Protocol:** Sends `tool_call_id` for OpenAI/Harmony-format models (including `gpt-oss:120b-cloud`), accepts common path/edit argument aliases, prevents directory overwrite crashes, and provides explicit Windows PowerShell 5.1 guidance.
+  - **Smooth Long-Run UI:** Batched streaming paints, auto-collapsing read-only tool cards, compact X-Ray wire/tool previews, and configurable context windows up to `256K` (`64K` default).
 - **Append-Only JSONL Sessions:** Every run is saved to `sessions/*.jsonl` with full **Replay & Fork** support.
 
 ### Claude Code × Ollama Bridge & GitHub Skills Hub

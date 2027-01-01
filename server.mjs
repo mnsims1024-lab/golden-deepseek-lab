@@ -158,12 +158,16 @@ function listSessions() {
     const stat = fs.statSync(full);
     const events = readSessionEvents(id);
     const firstUser = events.find((e) => e.type === 'user_message');
+    const lastUser = [...events].reverse().find((e) => e.type === 'user_message');
     const lastModel = [...events].reverse().find((e) => e.model)?.model || '';
     const turns = events.filter((e) => e.type === 'user_message').length;
     const toolCalls = events.filter((e) => e.type === 'tool_call').length;
+    const ws = lastUser?.workspace || firstUser?.workspace || '';
     return {
       id,
       title: firstUser ? String(firstUser.content).slice(0, 72) : 'Untitled Lab Session',
+      workspace: ws,
+      workspaceName: ws ? path.basename(ws) : '',
       model: lastModel,
       turns,
       toolCalls,
@@ -197,8 +201,10 @@ const HARNESS_PLUGINS = {
       },
     },
     async execute(args, ctx) {
-      const target = safeWorkspacePath(ctx.workspace, args?.relPath || '.', ctx.allowOutsideWorkspace);
+      const rel = args?.relPath || args?.path || args?.dir || '.';
+      const target = safeWorkspacePath(ctx.workspace, rel, ctx.allowOutsideWorkspace);
       if (!fs.existsSync(target)) return { error: `Path not found: ${target}` };
+      if (!fs.statSync(target).isDirectory()) return { error: `Path is a file, not a directory: ${rel}. Use fs_read instead.` };
       const entries = fs.readdirSync(target, { withFileTypes: true }).slice(0, 200);
       return {
         path: target,
@@ -230,12 +236,16 @@ const HARNESS_PLUGINS = {
       },
     },
     async execute(args, ctx) {
-      const target = safeWorkspacePath(ctx.workspace, args?.relPath || '', ctx.allowOutsideWorkspace);
-      if (!fs.existsSync(target)) return { error: `File not found: ${target}` };
+      const rel = String(args?.relPath || args?.path || args?.file_path || args?.filePath || '').trim();
+      if (!rel) return { error: 'relPath is required (e.g. "src/App.tsx").' };
+      const target = safeWorkspacePath(ctx.workspace, rel, ctx.allowOutsideWorkspace);
+      if (!fs.existsSync(target)) return { error: `File not found: ${rel}` };
+      if (fs.statSync(target).isDirectory()) return { error: `"${rel}" is a directory, not a file. Use fs_list("${rel}") instead.` };
       const raw = fs.readFileSync(target, 'utf8');
       const truncated = raw.length > 32000;
       return {
         path: target,
+        relPath: rel,
         content: truncated ? raw.slice(0, 32000) + '\n...[truncated at 32KB]' : raw,
         bytes: Buffer.byteLength(raw, 'utf8'),
       };
@@ -360,11 +370,22 @@ const HARNESS_PLUGINS = {
       },
     },
     async execute(args, ctx) {
-      const targetPath = safeWorkspacePath(ctx.workspace, args?.relPath || '', ctx.allowOutsideWorkspace);
+      const rel = String(args?.relPath || args?.path || args?.file_path || args?.filePath || '').trim();
+      if (!rel) return { error: 'relPath is required (e.g. "src/App.tsx").' };
+      const targetPath = safeWorkspacePath(ctx.workspace, rel, ctx.allowOutsideWorkspace);
+      if (fs.existsSync(targetPath) && fs.statSync(targetPath).isDirectory()) {
+        return { error: `"${rel}" is a directory, not a file.` };
+      }
+      const normEdits = Array.isArray(args?.edits)
+        ? args.edits.map((e) => ({
+            target: e?.target ?? e?.old_text ?? e?.old_str ?? e?.search,
+            replacement: e?.replacement ?? e?.new_text ?? e?.new_str ?? e?.replace ?? '',
+          }))
+        : undefined;
       return applyFileEdits(targetPath, {
-        target: args?.target,
-        replacement: args?.replacement,
-        edits: args?.edits,
+        target: args?.target ?? args?.old_text ?? args?.old_str ?? args?.search,
+        replacement: args?.replacement ?? args?.new_text ?? args?.new_str ?? args?.replace,
+        edits: normEdits,
       });
     },
   },
@@ -390,10 +411,15 @@ const HARNESS_PLUGINS = {
       },
     },
     async execute(args, ctx) {
-      const target = safeWorkspacePath(ctx.workspace, args?.relPath || '', ctx.allowOutsideWorkspace);
+      const rel = String(args?.relPath || args?.path || args?.file_path || args?.filePath || '').trim();
+      if (!rel) return { error: 'relPath is required (e.g. "src/components/MyView.tsx"). Cannot write to workspace root.' };
+      const target = safeWorkspacePath(ctx.workspace, rel, ctx.allowOutsideWorkspace);
+      if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+        return { error: `"${rel}" is an existing directory. Pass a file path like "${rel}/index.tsx".` };
+      }
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, String(args?.content ?? ''), 'utf8');
-      return { ok: true, path: target, bytes: Buffer.byteLength(String(args?.content ?? ''), 'utf8') };
+      return { ok: true, path: target, relPath: rel, bytes: Buffer.byteLength(String(args?.content ?? ''), 'utf8') };
     },
   },
 
@@ -406,17 +432,21 @@ const HARNESS_PLUGINS = {
       type: 'function',
       function: {
         name: 'qa_verify',
-        description: 'Verify the active workspace with TypeScript strict check, production Vite build, and Golden Studio design/accessibility QA checks.',
+        description: 'Verify the active workspace with local import resolution check, strict TypeScript check (tsc --noEmit), production Vite build, and Golden Studio accessibility/design checks. Set autoInstall: true if node_modules is missing.',
         parameters: {
           type: 'object',
           properties: {
             runBuild: { type: 'boolean', description: 'Whether to include npm run build (default true).' },
+            autoInstall: { type: 'boolean', description: 'Automatically run npm install first if node_modules is missing (default true).' },
           },
         },
       },
     },
     async execute(args, ctx) {
-      return await runStudioQa(ctx.workspace, { runBuild: args?.runBuild !== false });
+      return await runStudioQa(ctx.workspace, {
+        runBuild: args?.runBuild !== false,
+        autoInstall: args?.autoInstall !== false,
+      });
     },
   },
 
@@ -466,7 +496,10 @@ const HARNESS_PLUGINS = {
       type: 'function',
       function: {
         name: 'shell_exec',
-        description: 'Execute a shell command inside the active workspace directory. Do not start long-running dev servers here; use npm run check/build or qa_verify instead.',
+        description:
+          process.platform === 'win32'
+            ? 'Execute a Windows PowerShell 5.1 command inside the active workspace. NEVER use bash syntax (&&, head, tail, grep, ls -la, or /dev/null); use ; to chain commands and prefer fs_list/fs_read/fs_search/qa_verify instead of shell commands.'
+            : 'Execute a shell command inside the active workspace directory. Do not start long-running dev servers here; use npm run check/build or qa_verify instead.',
         parameters: {
           type: 'object',
           properties: {
@@ -479,6 +512,11 @@ const HARNESS_PLUGINS = {
     async execute(args, ctx) {
       const cmd = String(args?.command || '').trim();
       if (!cmd) return { error: 'Empty command' };
+      if (process.platform === 'win32' && /\/dev\/null/i.test(cmd)) {
+        return {
+          error: 'Windows PowerShell does not use /dev/null. Replace 2>/dev/null with 2>$null or omit redirection.',
+        };
+      }
       if (!ctx.allowOutsideWorkspace) {
         const outside = shellPathOutsideWorkspace(cmd, ctx.workspace);
         if (outside) {
@@ -954,8 +992,20 @@ async function handleHarnessRun(req, res) {
       return res.end();
     }
 
-    // 1. User's explicit rules (highest priority)
-    let composedSystemPrompt = systemPrompt;
+    // 1. Environment anchor + User's explicit rules (highest priority)
+    const wsInfo = inspectWorkspaceInfo(workspace);
+    const osGuide =
+      process.platform === 'win32'
+        ? 'Windows PowerShell 5.1 (NEVER use bash &&, head, tail, grep, or /dev/null; use ; to separate statements, and prefer fs_list/fs_read/fs_search/qa_verify over shell_exec).'
+        : 'POSIX shell (sh).';
+    let composedSystemPrompt =
+      `${systemPrompt}\n\n--- ACTIVE WORKSPACE & RUNTIME ---\n` +
+      `- Project Name: ${wsInfo.name || path.basename(workspace)}\n` +
+      `- Workspace Folder: ${workspace}\n` +
+      `- Dependencies Installed (node_modules): ${wsInfo.hasNodeModules ? 'YES' : 'NO (qa_verify auto-installs if needed)'}\n` +
+      `- Shell Environment: ${osGuide}\n` +
+      `- IMPORTANT: Build ONLY for this active project ("${wsInfo.name || path.basename(workspace)}"). Before writing imports, create every referenced file. Always finish by running qa_verify and fixing every single error until qa_verify returns ok: true.`;
+
     if (customRules) {
       composedSystemPrompt += `\n\n--- USER'S OWN PERMISSIONS & RULES (HIGHEST PRIORITY) ---\n${customRules}\nRespect these user-granted permissions and preferences directly.`;
     }
@@ -984,7 +1034,15 @@ async function handleHarnessRun(req, res) {
       }
     }
 
-    const priorMessages = Array.isArray(body.messages) ? body.messages : [];
+    // Cap prior chat history so stale turns never blow past num_ctx on Turn 1
+    const rawPrior = Array.isArray(body.messages) ? body.messages : [];
+    const priorMessages = rawPrior
+      .slice(-10)
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+      .map((m) => ({
+        role: m.role,
+        content: m.content.length > 4000 ? `${m.content.slice(0, 4000)}\n...[earlier turn trimmed for context hygiene]` : m.content,
+      }));
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
     let finalUserPrompt = prompt;
     const userImages = [];
@@ -1037,6 +1095,49 @@ async function handleHarnessRun(req, res) {
     let allowTools = activeToolSchemas.length > 0;
     let allowThinkParam = think;
 
+    // Rolling context compaction: prevents promptTokens from ever overflowing num_ctx and evicting system prompt / PLAN.md
+    function buildBoundedMessages() {
+      const charBudget = Math.max(24000, Math.floor(numCtx * 2.4)); // ~60-65% of num_ctx in chars
+      const totalChars = (arr) => arr.reduce((sum, m) => sum + String(m.content || '').length, 0);
+      if (totalChars(messages) <= charBudget) return messages;
+
+      // Pin index 0 (system prompt + AGENTS.md + skills) and the current user goal message
+      const userGoalIdx = 1 + priorMessages.length;
+      const keepRecentStart = Math.max(userGoalIdx + 1, messages.length - 8);
+      let compactedCount = 0;
+
+      const bounded = messages.map((m, idx) => {
+        if (idx === 0 || idx === userGoalIdx || idx >= keepRecentStart) return m;
+        if (m.role === 'tool' && String(m.content || '').length > 500) {
+          compactedCount++;
+          return {
+            ...m,
+            content: JSON.stringify({
+              compacted: true,
+              tool: m.name,
+              note: `Earlier ${m.name} result (${String(m.content).length} chars) compacted to stay inside ${numCtx} context window. Call ${m.name} again if you need its contents.`,
+            }),
+          };
+        }
+        if (m.role === 'assistant' && String(m.content || '').length > 1200) {
+          compactedCount++;
+          return {
+            ...m,
+            content: `${String(m.content).slice(0, 800)}\n...[earlier step output compacted]`,
+          };
+        }
+        return m;
+      });
+
+      if (compactedCount > 0) {
+        send('harness_notice', {
+          step: bounded.length,
+          message: `Context Guard compacted ${compactedCount} older tool outputs so your system prompt, AGENTS.md, and PLAN stay pinned inside the ${numCtx} token window.`,
+        });
+      }
+      return bounded;
+    }
+
     for (let step = 1; step <= maxSteps; step++) {
       send('stage', {
         stage: 'assemble',
@@ -1044,16 +1145,17 @@ async function handleHarnessRun(req, res) {
         label: `Step ${step}: Assembling context + ${allowTools ? activeToolSchemas.length : 0} plugins${workspaceRulebook ? ` + ${workspaceRulebook.filename}` : ''}`,
       });
 
+      const wireMessages = buildBoundedMessages();
       const requestPayload = {
         model,
-        messages,
+        messages: wireMessages,
         stream: true,
         options: { temperature, num_ctx: numCtx },
       };
       if (allowTools) requestPayload.tools = activeToolSchemas;
       if (allowThinkParam) requestPayload.think = true;
 
-      const approxChars = messages.reduce((sum, m) => sum + String(m.content || '').length, 0);
+      const approxChars = wireMessages.reduce((sum, m) => sum + String(m.content || '').length, 0);
       send('wire_request', {
         step,
         url: `${OLLAMA_BASE}/api/chat`,
@@ -1063,11 +1165,11 @@ async function handleHarnessRun(req, res) {
           stream: true,
           think: Boolean(requestPayload.think),
           options: requestPayload.options,
-          messagesCount: messages.length,
+          messagesCount: wireMessages.length,
           approxChars,
           toolsCount: requestPayload.tools?.length || 0,
           toolNames: (requestPayload.tools || []).map((t) => t.function?.name).filter(Boolean),
-          recentMessages: messages.slice(-3).map((m) => ({
+          recentMessages: wireMessages.slice(-3).map((m) => ({
             role: m.role,
             name: m.name || undefined,
             preview: String(m.content || '').slice(0, 240) + (String(m.content || '').length > 240 ? '…' : ''),
@@ -1230,7 +1332,11 @@ async function handleHarnessRun(req, res) {
 
         const plugin = HARNESS_PLUGINS[fnName];
         let result;
-        if (!plugin || !enabledPlugins.includes(fnName)) {
+        if (!plugin) {
+          result = {
+            error: `Unknown tool "${fnName}". Do NOT invent tool names. Valid enabled tools are: ${enabledPlugins.join(', ')}.`,
+          };
+        } else if (!enabledPlugins.includes(fnName)) {
           result = {
             permissionBlocked: true,
             pluginId: fnName,
@@ -1253,15 +1359,18 @@ async function handleHarnessRun(req, res) {
           }
         }
 
-        if ((fnName === 'fs_write' || fnName === 'fs_edit') && result?.ok && args?.relPath) {
-          recordAiDeliverable(workspace, { relPath: args.relPath, action: fnName, model });
+        const touchedRel = args?.relPath || args?.path || args?.file_path || args?.filePath;
+        if ((fnName === 'fs_write' || fnName === 'fs_edit') && result?.ok && touchedRel) {
+          recordAiDeliverable(workspace, { relPath: touchedRel, action: fnName, model });
         }
 
         const uiResult = compactResultForUi(result);
         send('tool_result', { step, name: fnName, result: uiResult });
         appendEvent(sessionId, { type: 'tool_result', step, name: fnName, result: uiResult });
 
-        messages.push({ role: 'tool', name: fnName, content: JSON.stringify(result) });
+        const toolMsg = { role: 'tool', name: fnName, content: JSON.stringify(result) };
+        if (tc.id) toolMsg.tool_call_id = tc.id;
+        messages.push(toolMsg);
       }
     }
 
